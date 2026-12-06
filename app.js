@@ -1,4 +1,8 @@
 'use strict';
+/* storage that never throws: falls back to memory when the browser blocks localStorage (private modes, strict cookie settings) */
+const memStore = () => Object.defineProperties({}, {getItem: {value(k) { return Object.prototype.hasOwnProperty.call(this, k) ? this[k] : null; }}, setItem: {value(k, v) { this[k] = String(v); }}, removeItem: {value(k) { delete this[k]; }}});
+const safeStore = name => { try { const s = window[name]; s.setItem('__t', '1'); s.removeItem('__t'); return s; } catch (e) { return memStore(); } };
+const LS = safeStore('localStorage'), SS = safeStore('sessionStorage');
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = (v, d = 2) => v == null || v === '' ? '—' : (Number(v) < 0 ? '−$' : '$') + Math.abs(Number(v)).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -33,13 +37,13 @@ function ago(ts) {
 }
 
 /* ---------- customer view + mobile menu ---------- */
-function setCust(on) { document.body.classList.toggle('cust', on); $('#custview').classList.toggle('on', on); $('#m-custcb').checked = on; localStorage.cust = on ? '1' : ''; }
+function setCust(on) { document.body.classList.toggle('cust', on); $('#custview').classList.toggle('on', on); $('#m-custcb').checked = on; LS.cust = on ? '1' : ''; }
 $('#custview').addEventListener('click', e => { e.stopPropagation(); setCust(!document.body.classList.contains('cust')); });
 $('#m-cust').addEventListener('click', e => { e.stopPropagation(); setCust(!document.body.classList.contains('cust')); toast(document.body.classList.contains('cust') ? 'Customer view on: costs hidden' : 'Customer view off'); });
-/* theme: dark is the default; light only when picked (saved in localStorage.theme) */
+/* theme: dark is the default; light only when picked (saved in LS.theme) */
 function setTheme(t, save) {
   t = t === 'light' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', t);
-  if (save) { try { if (t === 'light') localStorage.theme = 'light'; else localStorage.removeItem('theme'); } catch (e) {} }
+  if (save) { try { if (t === 'light') LS.theme = 'light'; else LS.removeItem('theme'); } catch (e) {} }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'light' ? '#f4f5f7' : '#0d1014';
   const s = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]'); if (s) s.content = t === 'light' ? 'default' : 'black-translucent';
   $('#themebtn .ti').textContent = t === 'light' ? '☾' : '☀'; $('#themebtn .tl').textContent = t === 'light' ? 'Dark' : 'Light';
@@ -53,20 +57,21 @@ $('#menubtn').addEventListener('click', e => { e.stopPropagation(); toggleMenu($
 $('#b-more').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleMenu($('#menu').hidden); });
 $('#menu').addEventListener('click', e => { if (e.target.closest('a')) toggleMenu(false); });
 document.addEventListener('click', e => { if (!$('#menu').hidden && !e.target.closest('#menu')) toggleMenu(false); });
-setCust(!!localStorage.cust);
+setCust(!!LS.cust);
 
 /* ---------- routing ---------- */
-const VIEWS = {'':'home', orders:'orders', search:'search', changes:'changes', watch:'watch', quote:'quote', feeds:'feeds', suppliers:'suppliers', settings:'settings', lists:'lists', backorders:'backorders', deals:'deals', p:'search'};
+const VIEWS = {'':'home', import:'import', orders:'orders', search:'search', changes:'changes', watch:'watch', quote:'quote', feeds:'feeds', suppliers:'suppliers', settings:'settings', lists:'lists', backorders:'backorders', deals:'deals', p:'search'};
 function route() {
   const h = location.hash.replace(/^#\/?/, ''); const [v, arg] = h.split('/');
   const view = VIEWS[v.split('?')[0]] || 'home';
-  if (v.startsWith('search?')) { const hq = new URLSearchParams(v.slice(7)).get('q'); if (hq !== null && hq !== $('#q').value) { $('#q').value = hq; LOADED = false; } }
+  if (v.startsWith('search?') && META.cats) { const want = HoundLib.cleanParams(h.slice(h.indexOf('?') + 1)).toString();
+    if (want !== HoundLib.cleanParams(params()).toString()) { applyParams(want).then(doSearch); LOADED = true; } }
   $$('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + view));
   $$('.tabs a, .btabs a[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view));
   $('.tabs a.on')?.scrollIntoView({inline: 'nearest', block: 'nearest'});
   if (view === 'home') loadHome(); if (view === 'changes') loadChanges(true); if (view === 'watch') loadWatch();
   if (view === 'lists') loadLists(); if (view === 'backorders') loadBackorders(); if (view === 'deals') loadDeals();
-  if (view === 'orders' && window.loadOrders) loadOrders(arg); if (view === 'feeds') loadFeeds(); if (view === 'suppliers') loadSuppliers(); if (view === 'settings' && window.loadSettings) loadSettings(arg); if (view === 'quote') calc(); if (view === 'search' && !LOADED && META.cats) doSearch();
+  if (view === 'orders' && window.loadOrders) loadOrders(arg); if (view === 'feeds') loadFeeds(); if (view === 'suppliers') loadSuppliers(); if (view === 'settings' && window.loadSettings) loadSettings(arg); if (view === 'quote') calc(); if (view === 'import') loadImport(); if (view === 'search' && META.cats) { if (!LOADED) doSearch(); else syncURL(); }
   if (v === 'p' && arg) openProduct({gid: arg}); else closeDrawer(true);
 }
 window.addEventListener('hashchange', route);
@@ -76,7 +81,7 @@ const F = ['cat','cal','thread','dist','pmin','pmax','cmax'];
 const ACTL = {bolt:'Bolt', semi:'Semi-Auto', pump:'Pump', lever:'Lever', revolver:'Revolver', break:'Break Action', single:'Single Shot', other:'Other', unknown:'Unknown action'};
 const n0 = v => v == null || v === '' ? '—' : Number(v).toLocaleString('en-US');
 const BCL = {};
-const calTxt = r => r.cat === 'suppressor' ? (BCL[r.bclass] || (r.bclass ? r.bclass : '')) : (r.cal || '').split(' ').slice(0, 2).join(', ');
+const calTxt = r => r.mine ? (r.cal || '') : r.cat === 'suppressor' ? (BCL[r.bclass] || r.bclass || '') : (r.cal || '').split(' ').slice(0, 2).join(', ');
 const COLDEF = [
   {k:'img', l:'Img', w:40, r: r => r.img ? `<img src="${esc(r.img)}" loading="lazy" referrerpolicy="no-referrer" alt="">` : '', c:'img'},
   {k:'upc', l:'UPC', w:110, r: r => esc(r.upc || ''), c:'mono'},
@@ -99,10 +104,10 @@ const COLDEF = [
   {k:'floor', l:'Floor', w:84, s:'floor', a:'r', cost:1, r: r => money(r.floor ?? (r.ref && r.ref.floor))},
 ];
 const DEFCOLS = ['title','mfg','mpn','cal','src','qty','landed','map','sell','net'];
-let COLS = (() => { try { const v = JSON.parse(localStorage.cols || 'null'); return Array.isArray(v) && v.length ? v.filter(k => COLDEF.some(c => c.k === k)) : DEFCOLS.slice(); } catch { return DEFCOLS.slice(); } })();
-if (!localStorage.colsBest && !COLS.includes('src')) { const i = COLS.indexOf('qty'); COLS.splice(i < 0 ? COLS.length : i, 0, 'src'); localStorage.cols = JSON.stringify(COLS); }
-localStorage.colsBest = '1';   // 2026-10-23: show Best source once by default (user can hide it again)
-let COLW = (() => { try { return JSON.parse(localStorage.colw || '{}'); } catch { return {}; } })();
+let COLS = (() => { try { const v = JSON.parse(LS.cols || 'null'); return Array.isArray(v) && v.length ? v.filter(k => COLDEF.some(c => c.k === k)) : DEFCOLS.slice(); } catch { return DEFCOLS.slice(); } })();
+if (!LS.colsBest && !COLS.includes('src')) { const i = COLS.indexOf('qty'); COLS.splice(i < 0 ? COLS.length : i, 0, 'src'); LS.cols = JSON.stringify(COLS); }
+LS.colsBest = '1';   // 2026-10-23: show Best source once by default (user can hide it again)
+let COLW = (() => { try { return JSON.parse(LS.colw || '{}'); } catch { return {}; } })();
 let LAST = null, RES = [], SEL = null, FAC = null, BK = '', BKNAME = '', GUPC = '', LASTP = null, MORE = false;
 const pageSize = () => isPhone() ? 50 : 100;
 const colsOn = () => COLDEF.filter(c => COLS.includes(c.k) && (c.k !== 'img' || $('#f-img').checked));
@@ -115,6 +120,7 @@ function params() {
   if (BK) p.set('bk', BK); else if ($('#f-brandq').value.trim()) p.set('brand', $('#f-brandq').value.trim());
   const kw = $('#f-kw').value.trim(); if (kw) p.set('kw', kw);
   if (!$('#f-stock').checked) p.set('stock', '0'); if ($('#f-junk').checked) p.set('junk', '1');
+  if ($('#f-lowon').checked) p.set('low', $('#f-low').value || '5');
   if ($('#f-img').checked) p.set('img', '1');
   if (S.sort !== 'rank') { p.set('sort', S.sort); if (S.dir) p.set('dir', S.dir); }
   return p;
@@ -135,13 +141,36 @@ function loadingState() {
 }
 async function doSearch() {
   GUPC = '';
-  const p = params(); sessionStorage.lastq = p.toString(); LOADED = true; MORE = false;
+  const p = params(); try { SS.lastq = p.toString(); } catch (e) {} LOADED = true; MORE = false; syncURL(p);
   p.set('limit', pageSize()); LASTP = p;
   if (ctl) ctl.abort(); ctl = new AbortController(); loadingState();
-  let d; try { d = await (await fetch('./api/search?' + p, {signal: ctl.signal})).json(); } catch (e) { if (e.name !== 'AbortError') { $('#gridwrap').classList.remove('busy'); $('#summary').textContent = 'Error: ' + e.message; } return; }
-  renderResults(d);
+  let d; try { d = await (await fetch('./api/search?' + p, {signal: ctl.signal})).json(); } catch (e) { if (e.name !== 'AbortError') { $('#gridwrap').classList.remove('busy'); $('#summary').textContent = 'Search failed: ' + e.message; } return; }
+  if (d.error) { $('#gridwrap').classList.remove('busy'); RES = []; $('#summary').textContent = d.error; $('#cards').innerHTML = $('#results tbody').innerHTML = ''; return; }
+  renderResults(d); updateSavedBtn();
 }
 /* paging: "Show more" button at the end of the list, auto-clicked when it scrolls into view (infinite scroll) */
+/* the address bar always holds the current search, so Back, reload, bookmarks and shared links reopen the same view */
+function syncURL(p) {
+  if (!$('#v-search').classList.contains('on') || location.hash.startsWith('#/p/')) return;
+  const qs = HoundLib.cleanParams(p || params()).toString(), u = '#/search' + (qs ? '?' + qs : '');
+  if (location.hash !== u) history.replaceState(history.state, '', u);
+}
+/* puts a saved/linked set of params back into the controls (async: brand/action/bore need the facet lists) */
+async function applyParams(qs) {
+  const p = HoundLib.cleanParams(qs), g = k => p.get(k) || '';
+  $('#q').value = g('q'); $('#f-by').value = g('by') || 'all'; F.forEach(k => { $('#f-' + k).value = g(k); if (g(k) && $('#f-' + k).value !== g(k)) $('#f-' + k).value = ''; });
+  $('#f-kw').value = g('kw'); $('#f-gupc').value = ''; setStock(g('stock') !== '0'); $('#f-junk').checked = g('junk') === '1'; $('#f-also').checked = g('also') === '1';
+  setLow(!!g('low'), g('low'));
+  const sv = g('sort') ? g('sort') + (g('dir') === 'desc' ? ':desc' : '') : 'rank';
+  S.sort = g('sort') || 'rank'; S.dir = g('dir') === 'desc' ? 'desc' : ''; $('#f-sort').value = [...$('#f-sort').options].some(o => o.value === sv) ? sv : 'rank';
+  BK = ''; BKNAME = ''; $('#f-brandq').value = g('brand'); $('#f-brandq').classList.remove('set'); $('#f-bc').value = '';
+  if (g('act')) { $('#f-act').innerHTML = `<option value="">Any action</option><option value="${esc(g('act'))}">${esc(g('act'))}</option>`; $('#f-act').value = g('act'); } else $('#f-act').value = '';
+  if (g('bk')) BK = g('bk');
+  await loadFacets().catch(() => {});
+  if (g('bc')) $('#f-bc').value = g('bc'); if (g('act')) $('#f-act').value = g('act');
+  if (g('bk')) { const b = (FAC?.brands || []).find(x => x.key === g('bk')); if (b) { BKNAME = b.name; $('#f-brandq').value = b.name; $('#f-brandq').classList.add('set'); } else BK = ''; }
+  $('#brandx').hidden = !$('#f-brandq').value; SEL = null; if (!$('#tilebar').hidden) $('#tilebar').innerHTML = TILEHINT; moreLabel();
+}
 async function loadMore() {
   if (MORE || !LASTP || !LAST || RES.length >= LAST.total) return;
   MORE = true; const p = new URLSearchParams(LASTP); p.set('offset', RES.length); const want = LAST;
@@ -180,7 +209,7 @@ function rowHTML(r) {
     `<td class="${c.a || ''} ${c.c || ''} ${c.cost ? 'cost' : ''}"${c.tip ? ` title="${esc(c.tip(r))}"` : ''}>${c.r(r)}</td>`).join('') + '</tr>';
 }
 function cardHTML(r) {
-  return `<div class="pcard ${r.instock ? '' : 'oos'}" data-gid="${r.gid}"><div class="pc1">${r.img && $('#f-img').checked ? `<img src="${esc(r.img)}" loading="lazy" referrerpolicy="no-referrer" alt="">` : ''}<div style="min-width:0">
+  return `<div class="pcard ${r.instock ? '' : 'oos'}" data-gid="${r.gid}" tabindex="0" role="button" aria-label="${esc((r.bname || r.brand || '') + ' ' + r.stitle)}: open details"><div class="pc1">${r.img && $('#f-img').checked ? `<img src="${esc(r.img)}" loading="lazy" referrerpolicy="no-referrer" alt="">` : ''}<div style="min-width:0">
     <span class="pt">${esc(r.stitle)}</span><div class="sub"><span class="pb">${esc(r.bname || r.brand)}</span>${esc([r.mfr_part, calTxt(r), r.action ? ACTL[r.action] : ''].filter(Boolean).join(' · '))}</div>
     ${r.match ? `<div class="sub" style="color:var(--blue)">${esc(r.match.join(' · '))}</div>` : ''}</div></div>
     <div class="pc2"><div><span>Qty</span><b class="${r.best_qty < 1 ? 'q0' : r.best_qty <= 2 ? 'qlo' : ''}">${n0(r.total_qty)}</b></div><div class="cost"><span>Landed${r.best_est ? ' <span class="est">Est.</span>' : ''}</span><b>${money(r.landed ?? r.ref?.landed)}</b><small class="bsrc">${esc(r.best_dist || '')}</small>${r.landed != null ? `<small class="bsrc shipn">${esc(shipTxt(r))}</small>` : ''}</div>
@@ -200,14 +229,19 @@ function renderResults(d) {
   const hid = Object.entries(d.hidden || {}).filter(([, v]) => v).map(([k, v]) => `${n0(v)} ${k}`).join(', ');
   countText();
   if (d.mode === 'browse') d.parsed = [`Browsing everything${$('#f-stock').checked ? ' in stock' : ''} · type › brand › name · pick a filter or type to narrow`];
-  $('#summary').innerHTML = (d.parsed?.length ? esc(d.parsed.join(' · ')) : '') + (d.note?.length ? (d.parsed?.length ? ' · ' : '') + esc(d.note.join('; ')) : '')
-    + (hid ? ` · hidden: ${esc(hid)}` : '') + ` · ${d.ms} ms`;
-  const none = 'No matches. Try fewer words, turn off “In stock”, clear the Filter box, or tick “Parts/used”.';
+  $('#summary').innerHTML = [d.parsed?.length ? esc(d.parsed.join(' · ')) : '', d.note?.length ? esc(d.note.join('; ')) : '', hid ? `hidden: ${esc(hid)}` : '',
+    $('#f-lowon').checked ? `low stock: in stock and ${esc($('#f-low').value)} or fewer${META.mine ? ' (or your own reorder point)' : ''}` : '',
+    S.sort !== 'rank' && $('#f-sort').value !== 'rank' ? 'sorted by ' + esc($('#f-sort').selectedOptions[0].textContent) : '', `${d.ms} ms`].filter(Boolean).join(' · ');
+  const none = `No matches${HoundLib.cleanParams(params()).toString() ? ' for ' + esc(HoundLib.describeParams(params(), {cat: CATN, brand: BKNAME})) : ''}. Try fewer words, turn off “In stock” or “Low stock”, clear the Filter box, or tick “Parts/used”. <button type="button" class="ghost sm" data-clearall>Clear all filters</button>`;
   if (isPhone()) { $('#cards').innerHTML = RES.length ? RES.map(cardHTML).join('') : `<div class="empty">${none}</div>`; tb.innerHTML = ''; }
   else { tb.innerHTML = RES.length ? RES.map(rowHTML).join('') : `<tr><td colspan="${ncol}" class="empty" style="white-space:normal">${none}</td></tr>`; $('#cards').innerHTML = ''; }
-  if (SEL && !RES.some(r => r.gid == SEL)) { SEL = null; $('#tilebar').hidden = true; }
+  if (SEL && !RES.some(r => r.gid == SEL)) SEL = null;
+  tileHint();
   moreRow();
 }
+/* desktop: the distributor bar keeps its space even before a row is picked, so the table never jumps under the mouse */
+const TILEHINT = '<div class="th muted small tilehint">Click a row to compare distributors here · double-click or press Enter for full details · ↑ ↓ to move</div>';
+function tileHint() { const tb = $('#tilebar'); if (isPhone() || !RES.length) { tb.hidden = true; return; } if (!SEL) { tb.hidden = false; tb.innerHTML = TILEHINT; } }
 function tileHTML(t) {
   const has = t.state === 'stock' || t.state === 'zero';
   return `<div class="tile ${t.state}${t.best ? ' best' : ''}" title="${esc(t.dist)}${t.item_no ? ' · ' + esc(t.item_no) : ''}${t.ship_mode ? ' · ' + esc(t.ship_mode) : ''}${t.state === 'off' ? ' · feed turned off' : t.state === 'none' ? ' · not carried' : ''}${t.best ? ' · best source: lowest landed cost' : ''}${t.est ? ' · landed is an estimate (shipping terms not confirmed)' : ''}">
@@ -235,9 +269,13 @@ async function addToList(p) {
   if (!L.some(n => n.toLowerCase() === name.trim().toLowerCase())) { const c = await post('./api/lists/create', {name}); if (c.error) { toast(c.error); return; } }
   const r = await post('./api/lists/add', {name, key: p.key, title: (p.bname || p.brand) + ' ' + p.stitle}); toast(r.error || 'Added to ' + name);
 }
-$('#results tbody').addEventListener('click', e => { const tr = e.target.closest('tr[data-gid]'); if (tr) selectRow(tr.dataset.gid); });
+let LASTCLK = 0;
+$('#results tbody').addEventListener('click', e => { const tr = e.target.closest('tr[data-gid]'); if (!tr) return;
+  const now = Date.now(); if (SEL == tr.dataset.gid && now - LASTCLK < 450) { location.hash = '#/p/' + tr.dataset.gid; return; }
+  LASTCLK = now; selectRow(tr.dataset.gid); });
 $('#results tbody').addEventListener('dblclick', e => { const tr = e.target.closest('tr[data-gid]'); if (tr) location.hash = '#/p/' + tr.dataset.gid; });
 $('#cards').addEventListener('click', e => { const c = e.target.closest('[data-gid]'); if (c) location.hash = '#/p/' + c.dataset.gid; });
+$('#cards').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const c = e.target.closest('[data-gid]'); if (c) { e.preventDefault(); location.hash = '#/p/' + c.dataset.gid; } });
 document.addEventListener('keydown', e => {
   if (!$('#v-search').classList.contains('on') || !$('#drawer').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || !RES.length) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const i = RES.findIndex(r => r.gid == SEL), j = Math.max(0, Math.min(RES.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
@@ -256,7 +294,7 @@ $('#results thead').addEventListener('mousedown', e => {
   if (!e.target.classList.contains('rz')) return; e.preventDefault();
   const th = e.target.closest('th'), k = th.dataset.k, i = [...th.parentNode.children].indexOf(th), col = $('#results colgroup').children[i], x0 = e.clientX, w0 = col.offsetWidth || th.offsetWidth;
   const mv = ev => { const w = Math.max(36, w0 + ev.clientX - x0); col.style.width = w + 'px'; COLW[k] = w; $('#results').style.width = colsOn().reduce((t, c) => t + (COLW[c.k] || c.w), 0) + 'px'; };
-  const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); localStorage.colw = JSON.stringify(COLW); };
+  const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); LS.colw = JSON.stringify(COLW); };
   document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
 });
 /* column picker */
@@ -266,8 +304,8 @@ function renderColMenu() {
 }
 $('#colbtn').onclick = e => { e.stopPropagation(); renderColMenu(); $('#colmenu').hidden = !$('#colmenu').hidden; };
 $('#colmenu').addEventListener('click', e => e.stopPropagation());
-$('#colmenu').addEventListener('change', e => { const k = e.target.value; COLS = COLDEF.map(c => c.k).filter(x => x === k ? e.target.checked : COLS.includes(x)); if (!COLS.includes('title')) COLS.unshift('title'); localStorage.cols = JSON.stringify(COLS); renderResults(lastD()); });
-$('#colmenu').addEventListener('click', e => { if (e.target.id === 'col-reset') { COLS = DEFCOLS.slice(); COLW = {}; localStorage.removeItem('cols'); localStorage.removeItem('colw'); renderColMenu(); renderResults(lastD()); } });
+$('#colmenu').addEventListener('change', e => { const k = e.target.value; COLS = COLDEF.map(c => c.k).filter(x => x === k ? e.target.checked : COLS.includes(x)); if (!COLS.includes('title')) COLS.unshift('title'); LS.cols = JSON.stringify(COLS); renderResults(lastD()); });
+$('#colmenu').addEventListener('click', e => { if (e.target.id === 'col-reset') { COLS = DEFCOLS.slice(); COLW = {}; LS.removeItem('cols'); LS.removeItem('colw'); renderColMenu(); renderResults(lastD()); } });
 const lastD = () => LAST || {mode: 'empty'};
 /* brand combobox: every brand in the category, A-Z, "Name (in-stock)" */
 function brandOpts() {
@@ -314,29 +352,159 @@ $('#f-cat').addEventListener('change', () => { $('#f-bc').value = ''; $('#f-act'
 $('#f-act').addEventListener('change', () => { loadFacets(); doSearch(); });
 $('#f-junk').addEventListener('change', () => { loadFacets(); doSearch(); });
 $('#f-kw').addEventListener('input', schedule);
-$('#f-img').addEventListener('change', () => { localStorage.img = $('#f-img').checked ? '1' : ''; doSearch(); });
+$('#f-img').addEventListener('change', () => { LS.img = $('#f-img').checked ? '1' : ''; doSearch(); });
 function setStock(on) { $('#f-stock').checked = on; $('#p-stock').classList.toggle('on', on); $('#p-stock').setAttribute('aria-pressed', on); $('#p-stock').textContent = on ? 'In stock' : 'In + out of stock'; }
 $('#p-stock').onclick = () => { setStock(!$('#f-stock').checked); loadFacets(); doSearch(); };
+/* low stock: in stock but at or under N units (your own reorder point wins for imported items that have one) */
+function setLow(on, n) {
+  if (n) { if (![...$('#f-low').options].some(o => o.value === String(n))) $('#f-low').insertAdjacentHTML('beforeend', `<option value="${esc(n)}">≤ ${esc(n)}</option>`); $('#f-low').value = String(n); }
+  $('#f-lowon').checked = on; $('#p-low').classList.toggle('on', on); $('#p-low').setAttribute('aria-pressed', on); $('#f-low').hidden = !on;
+}
+$('#p-low').onclick = () => { const on = !$('#f-lowon').checked; setLow(on); if (on && S.sort === 'rank') { S.sort = 'qty'; S.dir = ''; $('#f-sort').value = 'qty'; } doSearch(); };
+$('#f-low').addEventListener('change', () => { try { LS.lowN = $('#f-low').value; } catch (e) {} doSearch(); });
 $('#f-gupc').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!$('#v-search').classList.contains('on')) location.hash = '#/search'; globalUPC($('#f-gupc').value); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-clearall]')) $('#f-clear').click(); });
 $('#f-clear').onclick = () => {
   $('#q').value = ''; F.forEach(k => $('#f-' + k).value = ''); ['#f-bc', '#f-act', '#f-kw', '#f-gupc'].forEach(s => $(s).value = ''); $('#f-by').value = 'all';
-  $('#f-also').checked = false; setStock(true); $('#f-junk').checked = false; S.sort = 'rank'; S.dir = ''; $('#f-sort').value = 'rank'; BK = ''; BKNAME = ''; $('#f-brandq').value = ''; $('#f-brandq').classList.remove('set'); $('#brandx').hidden = true;
-  SEL = null; $('#tilebar').hidden = true; loadFacets(); doSearch();
+  $('#f-also').checked = false; setStock(true); setLow(false); $('#f-junk').checked = false; S.sort = 'rank'; S.dir = ''; $('#f-sort').value = 'rank'; BK = ''; BKNAME = ''; $('#f-brandq').value = ''; $('#f-brandq').classList.remove('set'); $('#brandx').hidden = true;
+  SEL = null; if (!$('#tilebar').hidden) $('#tilebar').innerHTML = TILEHINT; loadFacets(); doSearch();
 };
 let _ph = isPhone(); window.addEventListener('resize', () => { if (isPhone() !== _ph) { _ph = isPhone(); if (RES.length) renderResults(lastD()); } });
 document.addEventListener('keydown', e => {
   if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer();
   if (e.key === 'Escape' && !$('#menu').hidden) toggleMenu(false);
+  if (e.key === 'Escape' && !$('#savedmenu').hidden) { $('#savedmenu').hidden = true; $('#savedbtn').setAttribute('aria-expanded', 'false'); $('#savedbtn').focus(); }
+  if (e.key === 'Escape' && !$('#colmenu').hidden) { $('#colmenu').hidden = true; $('#colbtn').focus(); }
 });
 
 function moreLabel() {
   const n = ['#f-cal', '#f-thread', '#f-dist', '#f-pmin', '#f-pmax', '#f-cmax'].filter(s => $(s).value && !$(s).hidden).length + ($('#f-junk').checked ? 1 : 0) + ($('#f-also').checked ? 1 : 0);
-  const o = $('.filters').classList.contains('open');
+  const o = $('#v-search .filters').classList.contains('open');
   $('#f-more').textContent = (o ? 'Fewer filters' : 'More filters') + (n ? ` (${n} on)` : '');
 }
-$('#f-more').addEventListener('click', () => { $('.filters').classList.toggle('open'); $('#f-more').setAttribute('aria-expanded', $('.filters').classList.contains('open')); moreLabel(); });
-$('.filters').addEventListener('change', moreLabel); $('.filters').addEventListener('input', moreLabel);
+$('#f-more').addEventListener('click', () => { $('#v-search .filters').classList.toggle('open'); $('#f-more').setAttribute('aria-expanded', $('#v-search .filters').classList.contains('open')); moreLabel(); });
+$('#v-search .filters').addEventListener('change', moreLabel); $('#v-search .filters').addEventListener('input', moreLabel);
+/* ---------- saved searches (this browser only) ---------- */
+const SAVEDK = 'hound-demo:saved';
+const SAVED_SEED = [{name: 'Low stock, lowest first', q: 'low=5&sort=qty'}, {name: 'Cans under $700', q: 'cat=suppressor&pmax=700'}, {name: 'Handguns, best net profit', q: 'cat=handgun&sort=net&dir=desc'}];
+function savedList() { try { const v = JSON.parse(LS.getItem(SAVEDK) || 'null'); return Array.isArray(v) ? v.filter(x => x && typeof x.name === 'string' && typeof x.q === 'string') : SAVED_SEED.slice(); } catch (e) { return SAVED_SEED.slice(); } }
+function savedStore(L) { try { LS.setItem(SAVEDK, JSON.stringify(L.slice(0, 50))); return true; } catch (e) { toast('Could not save: browser storage is full or blocked'); return false; } }
+const savedHref = x => '#/search?' + HoundLib.cleanParams(x.q).toString();
+function updateSavedBtn() {
+  const cur = HoundLib.cleanParams(params()).toString(), hit = savedList().find(x => HoundLib.cleanParams(x.q).toString() === cur);
+  $('#savedbtn').textContent = hit ? '★ ' + hit.name : '☆ Saved';
+  $('#savedbtn').title = hit ? 'This search is saved as “' + hit.name + '”' : 'Saved searches';
+}
+function renderSavedMenu() {
+  const L = savedList(), cur = HoundLib.cleanParams(params()).toString(), names = {cat: CATN, brand: BKNAME};
+  $('#savedmenu').innerHTML = `<div class="ft"><button type="button" class="pill sm on" id="sv-add">＋ Save this search</button></div>`
+    + (L.length ? L.map((x, i) => `<div class="opt sv${HoundLib.cleanParams(x.q).toString() === cur ? ' hi' : ''}"><a href="${esc(savedHref(x))}" class="svn"><b>${esc(x.name)}</b><small class="muted">${esc(HoundLib.describeParams(x.q, {cat: CATN}))}</small></a><button type="button" class="cx" data-svdel="${i}" aria-label="Delete saved search ${esc(x.name)}">✕</button></div>`).join('')
+      : '<div class="none">No saved searches yet. Set up filters, then save them here.</div>');
+}
+$('#savedbtn').onclick = e => { e.stopPropagation(); renderSavedMenu(); $('#savedmenu').hidden = !$('#savedmenu').hidden; $('#savedbtn').setAttribute('aria-expanded', !$('#savedmenu').hidden); };
+$('#savedmenu').addEventListener('click', e => {
+  e.stopPropagation();
+  if (e.target.closest('#sv-add')) {
+    const cp = HoundLib.cleanParams(params()), def = HoundLib.describeParams(cp, {cat: CATN, brand: BKNAME}).slice(0, 60);
+    const name = (prompt('Name this saved search:', def) || '').trim().slice(0, 60); if (!name) return;
+    const L = savedList().filter(x => x.name.toLowerCase() !== name.toLowerCase()); L.unshift({name, q: cp.toString()});
+    if (savedStore(L)) { toast('Saved “' + name + '”'); renderSavedMenu(); updateSavedBtn(); }
+    return;
+  }
+  const d = e.target.closest('[data-svdel]'); if (d) { const L = savedList(), x = L.splice(+d.dataset.svdel, 1)[0]; if (x && savedStore(L)) toast('Deleted “' + x.name + '”'); renderSavedMenu(); updateSavedBtn(); return; }
+  if (e.target.closest('a.svn')) { $('#savedmenu').hidden = true; $('#savedbtn').setAttribute('aria-expanded', 'false'); }
+});
+document.addEventListener('click', e => { if (!e.target.closest('#savedbox')) { $('#savedmenu').hidden = true; $('#savedbtn').setAttribute('aria-expanded', 'false'); } });
+function renderSavedHome() {
+  const L = savedList();
+  $('#home-saved').innerHTML = L.length ? L.map(x => `<a class="chiplink" href="${esc(savedHref(x))}" title="${esc(HoundLib.describeParams(x.q, {cat: CATN}))}">★ ${esc(x.name)}</a>`).join('')
+    : '<span class="muted small">Save a search from the ☆ Saved menu on the Search page and it shows up here.</span>';
+}
+/* ---------- CSV export of exactly what Search is showing (all pages, current sort; Customer view leaves out cost) ---------- */
+async function exportView() {
+  const btn = $('#f-csv'); btn.disabled = true; const t0 = btn.textContent; btn.textContent = 'Exporting…';
+  try {
+    let rows;
+    if (GUPC) rows = RES.slice();
+    else { const p = params(); p.set('all', '1'); const d = await api('./api/search?' + p); if (d.error) throw new Error(d.error); rows = d.results || []; }
+    if (!rows.length) { toast('Nothing to export: no results'); return; }
+    const cust = document.body.classList.contains('cust'), csv = HoundLib.exportCSV(rows, {customer: cust});
+    const tag = (HoundLib.describeParams(params(), {cat: CATN, brand: BKNAME}) || 'all').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'all';
+    downloadText(csv, `inventory-hound-${tag}-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv');
+    toast(`Exported ${n0(rows.length)} row${rows.length === 1 ? '' : 's'}${cust ? ' (no cost columns: Customer view)' : ''}`);
+  } catch (e) { toast('Export failed: ' + e.message); } finally { btn.disabled = false; btn.textContent = t0; }
+}
+function downloadText(text, name, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], {type: type + ';charset=utf-8'})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+$('#f-csv').onclick = exportView;
+
+/* ---------- import your own inventory CSV (parsed and stored in this browser only; never uploaded) ---------- */
+const MINEK = 'hound-demo:mine', CATK = 'hound-demo:catalog';
+let IMP = null;   // {file, table, mapping, result}
+function mineSaved() { try { const m = JSON.parse(LS.getItem(MINEK) || 'null'); return m && Array.isArray(m.items) ? m : null; } catch (e) { return null; } }
+function loadImport() {
+  const m = mineSaved(), on = !!META.mine;
+  $('#imp-status').innerHTML = on ? `<p><b>Showing your inventory:</b> ${n0(META.mine.n)} items from <b>${esc(META.mine.file)}</b>${META.mine.at ? ' · imported ' + esc(META.mine.at) : ''}. Stored only in this browser.</p>
+      <div class="filters"><button type="button" class="ghost" id="imp-demo">Switch back to the demo catalog</button><button type="button" class="ghost danger" id="imp-del">Delete my imported data</button></div>`
+    : m ? `<p>You have an imported inventory saved in this browser (${n0(m.items.length)} items from <b>${esc(m.file || 'your file')}</b>). The demo catalog is showing now.</p>
+      <div class="filters"><button type="button" class="pill on" id="imp-use">Switch to my inventory</button><button type="button" class="ghost danger" id="imp-del">Delete my imported data</button></div>`
+    : '<p class="muted">Nothing imported yet. The demo catalog is showing.</p>';
+  const use = $('#imp-use'); if (use) use.onclick = () => switchCatalog(true);
+  const dm = $('#imp-demo'); if (dm) dm.onclick = () => switchCatalog(false);
+  const del = $('#imp-del'); if (del) del.onclick = () => { if (!confirm('Delete your imported inventory from this browser? Lists and saved searches you made for it are removed too.')) return;
+    try { Object.keys(LS).filter(k => k === MINEK || k === CATK || k.startsWith('hound-demo:mine:')).forEach(k => LS.removeItem(k)); } catch (e) {}
+    toast('Imported data deleted'); if (on) { location.hash = '#/import'; location.reload(); } else loadImport(); };
+  renderImport();
+}
+function switchCatalog(mine) {
+  try { if (mine) LS.setItem(CATK, 'mine'); else LS.removeItem(CATK); SS.removeItem('lastq'); } catch (e) { toast('Browser storage is blocked'); return; }
+  location.hash = mine ? '#/search?stock=0' : '#/'; location.reload();
+}
+function renderImport() {
+  const box = $('#imp-work');
+  if (!IMP) { box.hidden = true; return; } box.hidden = false;
+  const hdr = IMP.table[0] || [], F2 = HoundLib.IMPORT_FIELDS;
+  $('#imp-map').innerHTML = F2.map(f => `<label>${esc(f.l)}${f.req ? ' *' : ''}<select data-f="${f.k}" aria-label="Column for ${esc(f.l)}"><option value="">— not in file —</option>${hdr.map((h, i) => `<option value="${i}" ${IMP.mapping[f.k] === i ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select></label>`).join('');
+  const r = IMP.result = HoundLib.normalizeImport(IMP.table, IMP.mapping), cat = HoundLib.buildCatalog(r.items.slice(0, 8));
+  const msgs = r.errors.concat(r.warnings);
+  $('#imp-msg').className = 'sout ' + (r.items.length ? (msgs.length ? 'warnb' : 'okb') : 'badb'); $('#imp-msg').hidden = false;
+  $('#imp-msg').innerHTML = `<b>${esc(IMP.file)}</b>: ${n0(IMP.table.length - 1)} data rows · ${n0(r.items.length)} ready to import` + (r.errors.length ? ` · ${n0(r.errors.length)} skipped` : '') + (r.warnings.length ? ` · ${n0(r.warnings.length)} warning${r.warnings.length === 1 ? '' : 's'}` : '')
+    + (msgs.length ? `<ul class="tight small">${msgs.slice(0, 8).map(m => `<li>${esc(m)}</li>`).join('')}${msgs.length > 8 ? `<li>…and ${n0(msgs.length - 8)} more</li>` : ''}</ul>` : '');
+  $('#imp-prev').innerHTML = `<thead><tr><th>Title</th><th>Category</th><th>SKU</th><th>UPC</th><th class="r">Qty</th><th class="r">Cost</th><th class="r">Sell</th><th class="r">Net</th></tr></thead><tbody>`
+    + (cat.rows.length ? cat.rows.map(x => `<tr><td>${esc(x.title)}</td><td>${esc(CATN[x.cat] || x.cat)}</td><td class="mono">${esc(x.best_item)}</td><td class="mono">${esc(x.upc)}</td><td class="r">${n0(x.total_qty)}</td><td class="r">${money(x.cost)}</td><td class="r">${money(x.sug)}</td><td class="r"><span class="net ${netCls(x.net_at_sug)}">${money(x.net_at_sug)}</span></td></tr>`).join('') : '<tr><td colspan="8" class="empty">No rows to preview yet. Pick the description column.</td></tr>') + '</tbody>';
+  $('#imp-go').disabled = !r.items.length; $('#imp-go').textContent = r.items.length ? `Use these ${n0(r.items.length)} items` : 'Nothing to import yet';
+}
+async function readImportFile(file) {
+  if (!file) return;
+  if (file.size > 15e6) { toast('That file is over 15 MB. Export fewer columns or split it.'); return; }
+  let text; try { text = await file.text(); } catch (e) { toast('Could not read the file: ' + e.message); return; }
+  startImport(text, file.name);
+}
+function startImport(text, name) {
+  const table = HoundLib.parseCSV(text);
+  if (!table.length) { IMP = null; renderImport(); $('#imp-msg2').hidden = false; $('#imp-msg2').textContent = `${name} looks empty. Save it as CSV (comma or tab separated) with a header row.`; return; }
+  $('#imp-msg2').hidden = true; IMP = {file: name, table, mapping: HoundLib.guessMapping(table[0])}; renderImport();
+  $('#imp-work').scrollIntoView({block: 'start', behavior: 'smooth'});
+}
+$('#imp-file').addEventListener('change', e => { readImportFile(e.target.files[0]); e.target.value = ''; });
+$('#imp-sample').onclick = () => startImport(HoundLib.TEMPLATE_CSV, 'inventory-template.csv');
+$('#imp-tpl').onclick = () => downloadText(HoundLib.TEMPLATE_CSV, 'inventory-template.csv', 'text/csv');
+$('#imp-map').addEventListener('change', e => { const f = e.target.dataset.f; if (!f) return; if (e.target.value === '') delete IMP.mapping[f]; else IMP.mapping[f] = +e.target.value; renderImport(); });
+$('#imp-cancel').onclick = () => { IMP = null; renderImport(); };
+$('#imp-go').onclick = () => {
+  const r = IMP && IMP.result; if (!r || !r.items.length) return;
+  const rec = {file: IMP.file.slice(0, 120), at: new Date().toLocaleString('en-US', {dateStyle: 'medium', timeStyle: 'short'}), items: r.items};
+  try { LS.setItem(MINEK, JSON.stringify(rec)); } catch (e) { toast('This file is too big for browser storage. Try fewer rows or columns.'); return; }
+  switchCatalog(true);
+};
+(() => { const z = $('#imp-drop'); if (!z) return;
+  ['dragenter', 'dragover'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.remove('over'); }));
+  z.addEventListener('drop', e => readImportFile(e.dataTransfer.files[0])); })();
+
 /* ---------- product drawer ---------- */
 /* Sheet v2: the panel is its own scroll container; body is pinned (position:fixed) while open and
    restored (incl. scroll position) on every close path. Key-opened sheets push a history entry so
@@ -374,7 +542,7 @@ async function openProduct(by) {
   const dr = $('#drawer'), opening = dr.hidden, seq = ++DSEQ;
   if (opening) { DFOCUS = document.activeElement; lockBody(); dr.hidden = false;
     if (!location.hash.startsWith('#/p/')) { history.pushState({dr: 1}, '', location.href); DPUSH = true; } }
-  $('.dpanel').scrollTop = 0; $('.dtitle').textContent = '';
+  $('.dpanel').scrollTop = 0; $('.dtitle').textContent = ''; if (opening) try { $('.dclose').focus({preventScroll: true}); } catch (e) {}
   $('#dbody').innerHTML = '<div class="empty loading"><span class="spin"></span>Loading…</div>';
   const d = await api('./api/product?' + new URLSearchParams(by));
   if (seq !== DSEQ) return;   // closed or superseded while loading
@@ -413,7 +581,7 @@ async function openProduct(by) {
        <label class="cost">…or target net<input id="d-net" inputmode="decimal" placeholder="e.g. 100"></label>
        <label class="cost">Landed used<input id="d-landed" inputmode="decimal" value="${p.landed ?? (d.sources.find(s => s.landed != null)?.landed ?? '')}"></label></div>
      <div class="qout" id="d-out"></div>
-     <p class="muted small" style="margin-top:12px">Customer quote text (no cost info):</p><textarea class="cq" id="d-cq"></textarea></div>
+     <p class="muted small" style="margin-top:12px">Customer quote text (no cost info):</p><textarea class="cq" id="d-cq" aria-label="Customer quote text"></textarea></div>
    <div class="panel"><h3>History</h3>${ev}</div>`;
   const upd = (src) => {
     const L = num($('#d-landed').value); let P = num($('#d-price').value); const N = num($('#d-net').value);
@@ -470,8 +638,8 @@ const evText = e => e.kind === 'drop' || e.kind === 'up' ? `<span class="cost">$
    Filters (type, caliber/bore, distributor, keyword, parts) combine with tab + window, and live in the URL: #/changes?tab=sold&win=7d&type=suppressor&cal=30+cal */
 const CXK = ['tab', 'win', 'type', 'cal', 'dist', 'kw', 'junk', 'held', 'new0'];
 const CXD = {tab: 'sold', win: 'last', type: '', cal: '', dist: '', kw: '', junk: '', held: '', new0: ''};
-const CX = Object.assign({}, CXD, (() => { try { return JSON.parse(localStorage.cxState || '{}'); } catch (e) { return {}; } })(), {seq: 0});
-if (!localStorage.cxState) { if (localStorage.cxTab) CX.tab = localStorage.cxTab; if (localStorage.cxWin) CX.win = localStorage.cxWin; }
+const CX = Object.assign({}, CXD, (() => { try { return JSON.parse(LS.cxState || '{}'); } catch (e) { return {}; } })(), {seq: 0});
+if (!LS.cxState) { if (LS.cxTab) CX.tab = LS.cxTab; if (LS.cxWin) CX.win = LS.cxWin; }
 const MRS_TIP = 'Some distributors hold back the last unit of serialized items from its feed, so 0 may still mean 1 on hand. Not counted as sold out.';
 const CXW = {last: 'since each distributor\u2019s last sync', '24h': 'in the last 24 hours', '7d': 'in the last 7 days'};
 const CXTN = {sold: 'sold out', back: 'back in stock', new: 'new', price: 'price changes'};
@@ -479,7 +647,7 @@ const CXTYPE = {suppressor: 'Suppressors', handgun: 'Handguns', rifle: 'Rifles',
 const qtx = (v, isNew) => v == null ? `<span class="muted">${isNew ? '—' : 'none'}</span>` : v <= 0 ? '<span class="z">0</span>' : `<span class="p">${v}</span>`;
 const cxQS = () => { const u = new URLSearchParams(); CXK.forEach(k => { if (CX[k] && CX[k] !== CXD[k]) u.set(k, CX[k]); }); return u.toString(); };
 function cxSave() {
-  const s = {}; CXK.forEach(k => s[k] = CX[k]); localStorage.cxState = JSON.stringify(s);
+  const s = {}; CXK.forEach(k => s[k] = CX[k]); LS.cxState = JSON.stringify(s);
   const want = '#/changes' + (cxQS() ? '?' + cxQS() : '');
   if (location.hash.startsWith('#/changes') && location.hash !== want) history.replaceState(null, '', want);
 }
@@ -613,7 +781,7 @@ async function loadLists() {
   $('#l-table tbody').innerHTML = loadingRow(10);
   const ix = await api('./api/lists'); if (!ix.lists.some(l => l.name === LCUR)) LCUR = 'Favorites';
   $('#l-tabs').innerHTML = ix.lists.map(l => `<button data-n="${esc(l.name)}" class="${l.name === LCUR ? 'on' : ''}">${l.name === 'Favorites' ? '★ ' : ''}${esc(l.name)} <span class="muted">${n0(l.n)}</span></button>`).join('');
-  $('#l-actions').innerHTML = `<a class="ghost btnlink" href="/api/lists/csv?name=${encodeURIComponent(LCUR)}" download><button class="ghost sm" type="button">⇩ Export CSV</button></a>`
+  $('#l-actions').innerHTML = `<a class="btn ghost sm" href="./api/lists/csv?name=${encodeURIComponent(LCUR)}" download>⇩ Export CSV</a>`
     + (LCUR !== 'Favorites' ? '<button class="ghost sm danger" id="l-del" type="button">Delete list</button>' : '') + '<span class="muted small">Add items from a search row (☆ Favorite / ＋ List) or a product’s detail page.</span>';
   const d = await api('./api/lists/items?name=' + encodeURIComponent(LCUR));
   $('#l-table tbody').innerHTML = d.results?.length ? d.results.map(x => { const r = x.product;
@@ -676,17 +844,22 @@ async function loadFeeds() {
   $('#f-table tbody').innerHTML = d.feeds.map(f => `<tr><td><span class="dot ${f.health}"></span><b>${esc(f.name)}</b></td><td>${esc(f.status)}</td><td>${esc(hhmm(f.at))} <span class="muted small">(${ago(f.at)})</span>${f.reason ? `<div class="fwhy ${f.health}">${esc(f.reason)}</div>` : ''}</td><td>${f.next_txt ? '~' + esc(f.next_txt) : '<span class="muted">manual</span>'}</td><td class="r">${f.rows?.toLocaleString() ?? '—'}</td><td class="muted">${esc(f.mode || 'full')}</td></tr>`).join('');
   $('#catstats').innerHTML = d.stats.map(s => `<div class="frow"><span>${esc(CATN[s.cat] || s.cat)}</span><span class="muted small">${s.clean.toLocaleString()} in stock (clean) · ${s.total.toLocaleString()} listed</span></div>`).join('');
 }
-async function loadHome() {
+/* Dashboard: build every panel first, then show it in one go (no jumping panels while data arrives) */
+let HOME_P = null;
+function loadHome() { return (HOME_P = loadHome0().catch(e => { $('#statcards').innerHTML = `<div class="empty">Dashboard failed to load: ${esc(e.message)}</div>`; }).finally(() => { $('#v-home').classList.remove('loading'); $('#boot')?.remove(); })); }
+async function loadHome0() {
+  if (!$('#statcards').children.length) $('#v-home').classList.add('loading');
   const d = await api('./api/feeds');
   const by = Object.fromEntries(d.stats.map(s => [s.cat, s])), bad = d.feeds.filter(f => f.health === 'amber' || f.health === 'red').length;
-  const card = (cat, l) => `<div class="card" data-cat="${cat}"><div class="l">${l}</div><div class="n">${(by[cat]?.clean || 0).toLocaleString()}</div><div class="s">in stock</div></div>`;
+  const card = (cat, l) => `<a class="card" href="#/search?cat=${cat}"><div class="l">${l}</div><div class="n">${(by[cat]?.clean || 0).toLocaleString()}</div><div class="s">in stock</div></a>`;
+  const lowN = $('#f-low').value || '5', low = await api('./api/search?limit=1&low=' + lowN);
   $('#statcards').innerHTML = card('suppressor', 'Suppressors') + card('handgun', 'Handguns') + card('long_gun', 'Long guns') + card('nfa', 'NFA / SBR') + card('ammo', 'Ammo')
-    + `<div class="card" data-cat=""><div class="l">Browse all</div><div class="n">${d.stats.reduce((t, s) => t + (s.clean || 0), 0).toLocaleString()}</div><div class="s">in stock · filter without typing</div></div>`
-    + `<div class="card" onclick="location.hash='#/feeds'"><div class="l">Feeds</div><div class="n" style="color:${bad ? 'var(--warn)' : 'var(--good)'}">${d.feeds.length - bad}/${d.feeds.length}</div><div class="s">healthy · index ${esc(d.index_built.slice(11))}${(() => { const nx = d.feeds.filter(f => f.next_run).sort((a, b) => a.next_run < b.next_run ? -1 : 1)[0]; return nx ? ` · next pull ~${esc(nx.next_txt)}` : ''; })()}</div></div>`;
-  $$('#statcards .card[data-cat]').forEach(c => c.onclick = () => { $('#f-cat').value = c.dataset.cat; $('#f-bc').value = ''; $('#f-act').value = ''; location.hash = '#/search'; loadFacets().catch(() => {}); doSearch(); });
+    + `<a class="card" href="#/search?low=${lowN}&sort=qty"><div class="l">Low stock</div><div class="n" style="color:${low.total ? 'var(--warn)' : 'var(--good)'}">${n0(low.total || 0)}</div><div class="s">in stock, ${lowN} or fewer · lowest first</div></a>`
+    + `<a class="card" href="#/search?"><div class="l">Browse all</div><div class="n">${d.stats.reduce((t, s) => t + (s.clean || 0), 0).toLocaleString()}</div><div class="s">in stock · filter without typing</div></a>`
+    + `<a class="card" href="#/feeds"><div class="l">Feeds</div><div class="n" style="color:${bad ? 'var(--warn)' : 'var(--good)'}">${d.feeds.length - bad}/${d.feeds.length}</div><div class="s">healthy · index ${esc(d.index_built.slice(11))}${(() => { const nx = d.feeds.filter(f => f.next_run).sort((a, b) => a.next_run < b.next_run ? -1 : 1)[0]; return nx ? ` · next pull ~${esc(nx.next_txt)}` : ''; })()}</div></a>`;
+  renderSavedHome();
   $('#home-feeds').innerHTML = feedRows(d);
-  loadWatch('#home-watch', true);
-  const c = await api('./api/changes?kind=new,back,drop&guns=1&days=7');
+  const [, c] = await Promise.all([loadWatch('#home-watch', true), api('./api/changes?kind=new,back,drop&guns=1&days=7')]);
   $('#home-changes').innerHTML = c.results.length ? c.results.slice(0, 12).map(e => `<div class="lrow" data-key="${esc(e.key)}"><span class="kind ${e.kind}">${KN[e.kind]}</span><span class="t"><span class="pb">${esc(e.brand)}</span>${esc(e.stitle)}</span><span class="muted small">${ago(e.ts)}</span></div>`).join('')
     : `<div class="muted small">Tracking since ${esc(c.since || 'now')}. New arrivals, restocks and cost drops show up here as feeds refresh.</div>`;
 }
@@ -908,14 +1081,18 @@ async function wizSample() {
 
 /* ---------- init ---------- */
 (async () => {
-  META = await api('./api/meta');
+  try { const st = await window.HOUND_DATA_STATUS; if (!st.ok) throw new Error(st.error); META = await api('./api/meta'); if (!META.cats) throw new Error(META.error || 'no catalog'); }
+  catch (e) { $('#boot').innerHTML = `<b>The demo catalog didn't load.</b><br><span class="muted small">${esc(e.message)}. Check your connection, then reload. After one good load the demo also works offline.</span><br><button type="button" class="pill on" onclick="location.reload()">Reload</button>`; $('#boot').classList.add('err'); return; }
+  if (META.mine) { const b = $('#minebar'); b.hidden = false; b.innerHTML = `<span><b>Your inventory</b> · ${n0(META.mine.n)} items from ${esc(META.mine.file)} · stored only in this browser</span><a href="#/import">Manage</a><button type="button" class="ghost sm" id="mine-off">Back to demo</button>`; $('#mine-off').onclick = () => switchCatalog(false); document.body.classList.add('mine'); }
+  try { if (LS.lowN) setLow(false, LS.lowN); } catch (e) {}
   const opt = (sel, arr, lab = x => x) => $(sel).insertAdjacentHTML('beforeend', arr.map(x => `<option value="${esc(x)}">${esc(lab(x))}</option>`).join(''));
   opt('#f-cat', META.cats, x => CATN[x] || x); opt('#f-cal', META.cals); opt('#f-thread', META.threads); opt('#f-dist', META.dists);
   opt('#d-cat', META.cats.filter(c => c !== 'default'), x => CATN[x] || x);
   (META.bclasses || []).forEach(b => BCL[b.key] = b.name);
   const setBuilt = b => { $('#built').textContent = 'Index ' + b; $('#m-built').textContent = 'Index built ' + b; }; setBuilt(META.built);
-  $('#f-img').checked = !!localStorage.img;
-  const last = new URLSearchParams(sessionStorage.lastq || '');
+  $('#f-img').checked = !!LS.img;
+  let last; try { last = new URLSearchParams(SS.lastq || ''); } catch (e) { last = new URLSearchParams(); }
+  if (last.get('low')) setLow(true, last.get('low')); if (last.get('sort')) { S.sort = last.get('sort'); S.dir = last.get('dir') || ''; const sv = S.sort + (S.dir ? ':' + S.dir : ''); $('#f-sort').value = [...$('#f-sort').options].some(o => o.value === sv) ? sv : 'rank'; }
   if (last.get('q')) $('#q').value = last.get('q'); F.forEach(k => { if (last.get(k)) $('#f-' + k).value = last.get(k); });
   if (last.get('by')) $('#f-by').value = last.get('by'); if (last.get('kw')) $('#f-kw').value = last.get('kw'); if (last.get('stock') === '0') setStock(false); if (last.get('junk')) $('#f-junk').checked = true;
   if (last.get('also')) $('#f-also').checked = true;
@@ -924,6 +1101,7 @@ async function wizSample() {
   if (last.get('bk')) { const b = (FAC?.brands || []).find(x => x.key === last.get('bk')); if (b) { BK = b.key; $('#f-brandq').value = b.name; $('#f-brandq').classList.add('set'); $('#brandx').hidden = false; } }
   else if (last.get('brand')) { $('#f-brandq').value = last.get('brand'); $('#brandx').hidden = false; }
   route(); if ($('#v-search').classList.contains('on') && !LOADED) doSearch();
+  if ($('#v-home').classList.contains('on') && HOME_P) await HOME_P; $('#boot')?.remove();
   setInterval(async () => { try { const h = await api('./api/health'); setBuilt(h.built); } catch {} }, 60000);
 })();
 

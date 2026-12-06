@@ -3,14 +3,27 @@
    No network: nothing here ever contacts a server. Lists, favorites and the watchlist live in this browser (localStorage). */
 (function () {
   'use strict';
-  /* data.js ships the catalog gzip'd + base64 (DEMO_DATA_Z) to stay small; older builds used plain DEMO_DATA */
-  if (!window.DEMO_DATA && !window.DEMO_DATA_Z) return;
-  const unzip = async b64 => { const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); };
-  const API = (window.DEMO_DATA ? Promise.resolve(window.DEMO_DATA) : unzip(window.DEMO_DATA_Z)).then(d => { window.DEMO_DATA_Z = null; return boot(d); });
+  /* The catalog ships as plain JSON files (GitHub Pages gzips them on the wire):
+     data/core.json - search rows, recorded answers and item history; enough for the first screen.
+     data/products.json, changes.json, deals.json, dchanges.json - fetched only when a screen needs them,
+     so a phone never parses megabytes it isn't showing. The service worker caches all of them for offline use.
+     If the owner imported their own CSV (Import page), it lives in localStorage and replaces the demo rows. */
+  const L = window.HoundLib, ROOTNS = 'hound-demo:';
+  const realFetch = window.fetch ? window.fetch.bind(window) : null;
+  const lsGet = k => { try { return localStorage.getItem(ROOTNS + k); } catch (e) { return null; } };
+  const MINE = (() => { if (lsGet('catalog') !== 'mine') return null; try { const m = JSON.parse(lsGet('mine') || 'null'); return m && Array.isArray(m.items) && m.items.length ? m : null; } catch (e) { return null; } })();
+  const getJSON = u => realFetch(u, {credentials: 'same-origin'}).then(r => { if (!r.ok) throw new Error(`${u.replace('./', '')} answered HTTP ${r.status}`); return r.json(); });
+  const CORE = getJSON('./data/core.json');
+  const API = CORE.then(d => boot(d));
   let A = null; API.then(a => { A = a; }, e => console.warn('demo data failed to load', e));
+  window.HOUND_DATA_STATUS = API.then(() => ({ok: true, mine: !!MINE}), e => ({ok: false, error: String(e && e.message || e)}));
   function boot(D) {
-  const R = D.rec, NS = 'hound-demo:', OFF = 'Turned off in this demo (no logins, connections, pulls or orders).';
+  const R = D.rec, NS = ROOTNS + (MINE ? 'mine:' : ''), OFF = 'Turned off in this demo (no logins, connections, pulls or orders).';
+  if (MINE) {   // swap in the owner's own rows; nothing here leaves the browser
+    const fee = (R['/api/meta'] || {}).fee || L.DEFAULT_FEE, cat = L.buildCatalog(MINE.items, fee);
+    D.rows = cat.rows; D.products = cat.products;
+    R['/api/meta'] = Object.assign({}, R['/api/meta'], cat.meta, {mine: {n: cat.rows.length, file: MINE.file || 'your file', at: MINE.at || ''}});
+  }
   /* keep the sample history current: move every recorded time forward by (now - build time) */
   const pad = n => String(n).padStart(2, '0');
   const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -23,7 +36,20 @@
       if (typeof v === 'string' && TS.test(v)) { const d = parse(v); if (d) o[k] = fmt(new Date(d.getTime() + SHIFT)).slice(0, v.length === 16 ? 16 : 19); }
       else if (v && typeof v === 'object') shift(v); }
   }
-  shift(D.rec); shift(D.rows); shift(D.products); shift(D.deals); shift(D.changes); shift(D.dchanges);
+  shift(D.rec); shift(D.rows); D.events = MINE ? {} : (D.events || {}); shift(D.events);
+  /* on-demand parts: each loads once, the first time an endpoint needs it */
+  D.products = D.products || {}; D.deals = {}; D.changes = {results: []}; D.dchanges = {};
+  const LAB = {}, BCL = {}; let LORDER = [];
+  const PARTS = {}, NEED = {product: 'products', changes: 'changes', deals: 'deals', dchanges: 'dchanges'};
+  function need(name) {
+    if (PARTS[name]) return PARTS[name];
+    if (MINE) return (PARTS[name] = Promise.resolve());   // imported inventory: products are built locally, there is no demo history
+    return (PARTS[name] = getJSON('./data/' + name + '.json').then(x => {
+      shift(x); D[name] = x;
+      if (name === 'dchanges') { Object.values(D.dchanges).forEach(d => (d.calopts || []).forEach(o => { if (!o.l.startsWith('Can bore: ')) LAB[o.v] = LAB[o.v] || o.l; }));
+        (D.dlabels || []).forEach(o => { if (o.v.startsWith('bc:')) BCL[o.v] = o.l; }); LORDER = Object.keys(LAB); }
+    }, e => { delete PARTS[name]; throw e; }));
+  }
   const NOW = () => fmt(new Date());
   const clone = o => JSON.parse(JSON.stringify(o));
   /* ---------- local state ---------- */
@@ -32,7 +58,7 @@
   const ROWS = D.rows, BYKEY = {}, BYGID = {};
   ROWS.forEach(r => { BYKEY[r.key] = r; BYGID[r.gid] = r; });
   const title = r => ((r.bname || r.brand) + ' ' + (r.stitle || r.title)).trim();
-  if (!ls('seeded')) {
+  if (!MINE && !ls('seeded')) {
     const pick = f => ROWS.filter(r => r.instock && f(r));
     const fav = [pick(r => r.cat === 'suppressor')[0], pick(r => r.cat === 'handgun')[1], pick(r => r.cat === 'long_gun')[0]].filter(Boolean);
     const rd = [pick(r => r.cat === 'ammo')[0], pick(r => r.cat === 'accessory')[0]].filter(Boolean);
@@ -45,52 +71,19 @@
   const lists = () => { const L = ls('lists', []); if (!L.some(l => l.name === 'Favorites')) L.unshift({name: 'Favorites', created: NOW(), items: []}); return L; };
   const watch = () => ls('watch', []);
   /* ---------- search ---------- */
-  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/[.\-_/]/g, '').replace(/\s+/g, ' ');
-  const CATSYN = {suppressor: 'suppressor silencer can', handgun: 'handgun pistol revolver', long_gun: 'rifle shotgun long gun', nfa: 'nfa sbr sbs', accessory: 'accessory optic scope part', ammo: 'ammo ammunition rounds', default: 'other'};
-  const STOP = new Set(['cal', 'caliber', 'calibre', 'the', 'a', 'for', 'and', 'with']);
-  ROWS.forEach(r => { r._h = ' ' + norm([r.brand, r.bname, r.title, r.stitle, r.model, r.mfr_part, r.upc, r.best_item, r.cal, r.bore, r.thread, r.bclass, CATSYN[r.cat] || r.cat].join(' ')) + ' ';
-    const p = D.products[r.gid]; r._d = p ? p.sources.filter(s => s.qty != null).map(s => [s.dist, s.qty]) : []; });
-  function kwParse(s) { const req = [], exc = []; (s || '').replace(/(-?)"([^"]+)"|(-?)(\S+)/g, (m, n1, q, n2, w) => { const v = norm(q || w || ''); if (v && v !== '-') ((n1 || n2) ? exc : req).push(v.replace(/^\+/, '')); }); return [req, exc]; }
-  const kwOk = (h, req, exc) => req.every(w => h.includes(w)) && !exc.some(w => h.includes(w));
-  const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
-  function filterRows(p, skip) {
-    const q = p.get('q') || '', by = p.get('by') || '', toks = norm(q).split(' ').filter(t => t && !STOP.has(t));
-    const [req, exc] = kwParse(p.get('kw')); const stock = p.get('stock') !== '0', junk = p.get('junk') === '1';
-    const pmin = num(p.get('pmin')), pmax = num(p.get('pmax')), cmax = num(p.get('cmax'));
-    return ROWS.filter(r => {
-      if (stock && !r.instock) return false; if (!junk && r.junk) return false;
-      if (by === 'upc' && q) return String(r.upc).includes(q.replace(/\D/g, ''));
-      if (toks.length && !toks.every(t => r._h.includes(t))) return false;
-      if ((req.length || exc.length) && !kwOk(r._h, req, exc)) return false;
-      const c = p.get('cat'); if (c && r.cat !== c) return false;
-      const cal = p.get('cal'); if (cal && !(' ' + norm(r.cal) + ' ').includes(' ' + norm(cal) + ' ')) return false;
-      const th = p.get('thread'); if (th && !(' ' + norm(r.thread) + ' ').includes(' ' + norm(th) + ' ')) return false;
-      const ds = p.get('dist'); if (ds && !r._d.some(([d, qn]) => d === ds && (!stock || qn > 0))) return false;
-      if (pmin != null && !(r.sug >= pmin)) return false; if (pmax != null && !(r.sug != null && r.sug <= pmax)) return false;
-      if (cmax != null && !(r.landed != null && r.landed <= cmax)) return false;
-      if (skip !== 'bk') { const bk = p.get('bk'); if (bk && r.bkey !== bk) return false; }
-      const b = p.get('brand'); if (b && !norm(r.bname + ' ' + r.brand).includes(norm(b))) return false;
-      if (skip !== 'act') { const a = p.get('act'); if (a && r.action !== a) return false; }
-      const bc = p.get('bc'); if (bc && !(r.bclass === bc || (p.get('also') === '1' && (r.bclass_also || []).includes(bc)))) return false;
-      return true;
-    });
-  }
-  const SORT = {price: r => r.sug, landed: r => r.landed, net: r => r.net_at_sug, qty: r => r.total_qty, srcs: r => r.n_instock, brand: r => (r.bname || r.brand || '').toLowerCase()};
-  const strip = r => { const o = Object.assign({}, r); delete o._h; delete o._d; return o; };
-  const CAT_ORDER = {suppressor: 0, handgun: 1, long_gun: 2, nfa: 3, ammo: 4, accessory: 5, default: 6};
-  const FKEYS = ['q', 'kw', 'cat', 'cal', 'thread', 'dist', 'pmin', 'pmax', 'cmax', 'bk', 'brand', 'act', 'bc'];
-  const browseKey = r => [CAT_ORDER[r.cat] ?? 9, (r.bname || r.brand || '').toLowerCase(), (r.title || '').toLowerCase()];
+  const {norm, kwParse, kwOk} = L;
+  L.prepRows(ROWS, (R['/api/meta'] || {}).dists || []);
+  const filterRows = (p, skip) => L.filterRows(ROWS, p, skip);
+  const strip = r => { const o = Object.assign({}, r); delete o._h; delete o._d; delete o.dq; return o; };
+  const FKEYS = ['q', 'kw', 'cat', 'cal', 'thread', 'dist', 'pmin', 'pmax', 'cmax', 'bk', 'brand', 'act', 'bc', 'low'];
   let SCACHE = {k: null, rs: null};
   function search(p) {
-    const t0 = performance.now(), s = p.get('sort'), desc = p.get('dir') === 'desc';
+    const t0 = performance.now(), s = p.get('sort'), desc = p.get('dir') === 'desc', all = p.get('all') === '1';
     const browse = !FKEYS.some(k => (p.get(k) || '').trim());
-    const offset = Math.max(0, parseInt(p.get('offset') || '0', 10) || 0), limit = Math.min(500, Math.max(1, parseInt(p.get('limit') || '200', 10) || 200));
-    const ck = [...p.entries()].filter(([k, v]) => v !== '' && !['offset', 'limit', 'img', '_'].includes(k)).sort().join('&');
+    const offset = Math.max(0, parseInt(p.get('offset') || '0', 10) || 0), limit = all ? 1e6 : Math.min(500, Math.max(1, parseInt(p.get('limit') || '200', 10) || 200));
+    const ck = [...p.entries()].filter(([k, v]) => v !== '' && !['offset', 'limit', 'img', '_', 'all'].includes(k)).sort().join('&');
     if (SCACHE.k === ck) { const rs = SCACHE.rs; return {mode: browse ? 'browse' : 'search', results: rs.slice(offset, offset + limit).map(strip), total: rs.length, offset, limit, parsed: {}, hidden: 0, note: '', ms: Math.max(1, Math.round(performance.now() - t0)), built: R['/api/meta'].built}; }
-    let rs = filterRows(p);
-    if (s && SORT[s]) { const f = SORT[s]; rs.sort((a, b) => { const x = f(a), y = f(b); if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1); }); }
-    else if (!p.get('q') && !p.get('cat')) rs.sort((a, b) => { const x = browseKey(a), y = browseKey(b); return x[0] - y[0] || x[1].localeCompare(y[1]) || x[2].localeCompare(y[2]); });
-    else { const q = norm(p.get('q') || ''); rs.sort((a, b) => (b.instock - a.instock) || ((norm(b.title).startsWith(q) ? 1 : 0) - (norm(a.title).startsWith(q) ? 1 : 0)) || (b.total_qty || 0) - (a.total_qty || 0)); }
+    const rs = L.sortRows(filterRows(p), s, desc ? 'desc' : '', p.get('q') || (p.get('cat') ? ' ' : ''));
     SCACHE = {k: ck, rs};
     return {mode: browse ? 'browse' : 'search', results: rs.slice(offset, offset + limit).map(strip), total: rs.length, offset, limit, parsed: {}, hidden: 0, note: '', ms: Math.max(1, Math.round(performance.now() - t0)), built: R['/api/meta'].built};
   }
@@ -107,15 +100,16 @@
   }
   /* ---------- items, lists, watch ---------- */
   function product(p) {
+    /* the detail file stores sources/history only; the summary row is the search row */
     let gid = p.get('gid'); if (!gid && p.get('key')) { const r = BYKEY[p.get('key')]; gid = r && r.gid; }
     if (!gid && p.get('upc')) { const r = ROWS.find(x => x.upc === p.get('upc')); gid = r && r.gid; }
-    const d = D.products[gid]; if (!d) return {error: 'Item not found in the demo data.'};
-    const o = clone(d), k = o.product.key;
+    const d = D.products[gid], row = BYGID[gid]; if (!d || !row) return {error: MINE ? 'Item not found in your imported inventory.' : 'Item not found in the demo data.'};
+    const o = clone(d); o.product = strip(row); o.events = clone(evs(row.key)); o.photos = o.photos || []; const k = o.product.key;
     o.watched = watch().some(w => w.key === k); o.lists = lists().filter(l => l.items.some(x => x.key === k)).map(l => l.name);
     o.fee = o.fee || R['/api/meta'].fee; return o;
   }
   const prow = k => BYKEY[k] ? strip(BYKEY[k]) : null;
-  const evs = k => { const r = BYKEY[k], d = r && D.products[r.gid]; return d ? d.events : []; };
+  const evs = k => { const r = BYKEY[k]; return (r && D.events[r.gid]) || []; };
   function listsIdx() { const L = lists(); return {lists: L.map(l => ({name: l.name, n: l.items.length, created: l.created || ''})), fav_keys: (L.find(l => l.name === 'Favorites') || {items: []}).items.map(x => x.key)}; }
   function listsPost(path, b) {
     const L = lists(), name = (b.name || '').trim(), l = L.find(x => x.name.toLowerCase() === name.toLowerCase());
@@ -158,10 +152,6 @@
     const counts = {}; base.forEach(e => counts[e.kind] = (counts[e.kind] || 0) + 1);
     return {results: base.filter(e => kinds.has(e.kind)), counts, since, ms: 1};
   }
-  const LAB = {}, BCL = {};
-  Object.values(D.dchanges).forEach(d => (d.calopts || []).forEach(o => { if (!o.l.startsWith('Can bore: ')) LAB[o.v] = LAB[o.v] || o.l; }));
-  (D.dlabels || []).forEach(o => { if (o.v.startsWith('bc:')) BCL[o.v] = o.l; });
-  const LORDER = Object.keys(LAB);
   function dchanges(p) {
     const tab = p.get('tab') || 'sold', win = p.get('win') || 'last', dist = p.get('dist') || '';
     const types = new Set((p.get('type') || '').split(',').filter(Boolean)), cal = p.get('cal') || '';
@@ -251,6 +241,9 @@
       if (path === 'changes') return changes(p);
       if (path === 'dchanges') return dchanges(p);
       if (path === 'settings') return clone(ST);
+      if (path === 'feeds') { const f = clone(R['/api/feeds'] || {feeds: [], stats: []}), m = {};   // counts always match the rows actually loaded
+        ROWS.forEach(r => { const o = m[r.cat] || (m[r.cat] = {cat: r.cat, total: 0, instock: 0, clean: 0}); o.total++; if (r.instock) o.instock++; if (r.instock && !r.junk) o.clean++; });
+        f.stats = Object.values(m).sort((a, b) => b.total - a.total); f.n_products = ROWS.length; return f; }
       if (path === 'health') return Object.assign(clone(R['/api/health'] || {}), {built: R['/api/meta'].built});
       if (path === 'po/find') { const q = norm(p.get('q') || ''); return {items: ROWS.filter(r => !q || q.split(' ').every(t => r._h.includes(t))).slice(0, 20).map(r => ({gid: r.gid, brand: r.brand, title: r.title, upc: r.upc, mfr_part: r.mfr_part}))}; }
       const k = '/api/' + path + (u.search || ''); if (R[k]) return clone(R[k]);
@@ -265,13 +258,14 @@
     if (path.startsWith('po/')) return {error: 'Orders are view-only in this demo. The sample order shows the dry-run screen; nothing can be sent.'};
     return {error: OFF};
   }
-    return {route, FILES, listCSV};
+    return {route, FILES, listCSV, need, NEED, mine: !!MINE, exportRows: p => L.sortRows(filterRows(p), p.get('sort'), p.get('dir'), p.get('q') || (p.get('cat') ? ' ' : '')).map(strip)};
   }
-  const realFetch = window.fetch ? window.fetch.bind(window) : null;
   window.fetch = async function (input, opt) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     if (!/(^|\/)api\//.test(url.split('?')[0])) { if (realFetch) return realFetch(input, opt); throw new TypeError('offline demo'); }
-    const api = await API;
+    let api; try { api = await API; } catch (e) { return new Response(JSON.stringify({error: 'The demo catalog did not load (' + e.message + '). Check your connection and reload.'}), {status: 503, headers: {'Content-Type': 'application/json'}}); }
+    const path0 = new URL(url, location.href).pathname.replace(/^.*\/api\//, '');
+    if (api.NEED[path0]) { try { await api.need(api.NEED[path0]); } catch (e) { return new Response(JSON.stringify({error: 'This part of the demo did not load (' + e.message + '). Check your connection and try again.', results: [], counts: {}}), {status: 200, headers: {'Content-Type': 'application/json'}}); } }
     if (opt && opt.signal && opt.signal.aborted) throw new DOMException('Aborted', 'AbortError');
     const method = ((opt && opt.method) || 'GET').toUpperCase(); let body = {};
     if (method !== 'GET' && opt && opt.body != null) {
@@ -281,7 +275,7 @@
     }
     let r; try { r = api.route(method, url, body); } catch (e) { console.warn('demo shim', e); r = {error: 'Demo error: ' + e.message}; }
     const [st, obj] = Array.isArray(r) ? r : [200, r];
-    await new Promise(res => setTimeout(res, 15));
+
     return new Response(JSON.stringify(obj), {status: st, headers: {'Content-Type': 'application/json'}});
   };
   /* list CSV export: build the file here instead of downloading from a server */
@@ -293,5 +287,15 @@
     setTimeout(() => { URL.revokeObjectURL(l.href); l.remove(); }, 1000);
   }, true);
   /* offline / Add to Home Screen (only when served over http(s); file:// cannot register a service worker) */
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load', () => {
+    const hadController = !!navigator.serviceWorker.controller; let shown = false;
+    /* a new release took over this tab: offer a reload instead of mixing old page code with new files */
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || shown) return; shown = true;
+      const b = document.createElement('div'); b.className = 'updbar'; b.setAttribute('role', 'status');
+      b.innerHTML = '<span>A new version of the demo is ready.</span><button type="button">Reload</button>';
+      b.querySelector('button').onclick = () => location.reload(); document.body.appendChild(b);
+    });
+    navigator.serviceWorker.register('./sw.js').then(r => { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
+  });
 })();

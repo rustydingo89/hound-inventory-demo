@@ -8,7 +8,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Inventory Hound">
 <title>DEMO · Inventory Hound</title>
-<script src="./data.js"></script><script src="./demo-api.js"></script><script>/* theme before first paint: dark unless owner picked light */(function(){try{var t=localStorage.theme==='light'?'light':'dark';document.documentElement.setAttribute('data-theme',t);if(t==='light'){document.querySelector('meta[name="theme-color"]').content='#f4f5f7';var s=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(s)s.content='default';}}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+<meta name="description" content="Inventory Hound demo: a fake-data, offline-capable inventory desk for small gun shops. Search, filter, sort, export CSV, watch low stock, or import your own CSV. Nothing leaves your browser.">
+<link rel="preload" href="./data/core.json" as="fetch" crossorigin="anonymous">
+<script defer src="./lib.js"></script><script defer src="./demo-api.js"></script><script defer src="./app.js"></script><script defer src="./orders.js"></script><script defer src="./settings.js"></script>
+<script>/* theme before first paint: dark unless owner picked light */(function(){try{var t=localStorage.theme==='light'?'light':'dark';document.documentElement.setAttribute('data-theme',t);if(t==='light'){document.querySelector('meta[name="theme-color"]').content='#f4f5f7';var s=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(s)s.content='default';}}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 <link rel="icon" href="./brand/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -33,10 +36,10 @@
   <button type="button" id="m-theme" class="mitem"><span>Light theme</span><span class="switch sm"><input type="checkbox" id="m-themecb" tabindex="-1"><span></span></span></button>
   <a class="mitem" href="#/">Dashboard</a><a class="mitem" href="#/search">Search</a><a class="mitem" href="#/changes">Changes</a>
   <a class="mitem" href="#/lists">Favorites &amp; Lists</a><a class="mitem" href="#/backorders">Backorders</a><a class="mitem" href="#/deals">Deals</a><a class="mitem" href="#/orders">Orders (dry run)</a>
-  <a class="mitem" href="#/watch">Watchlist</a><a class="mitem" href="#/quote">Quote calc</a><a class="mitem" href="#/feeds">Feeds</a><a class="mitem" href="#/suppliers">Suppliers</a><a class="mitem" href="#/settings">Settings</a>
+  <a class="mitem" href="#/watch">Watchlist</a><a class="mitem" href="#/quote">Quote calc</a><a class="mitem" href="#/feeds">Feeds</a><a class="mitem" href="#/suppliers">Suppliers</a><a class="mitem" href="#/settings">Settings</a><a class="mitem" href="#/import">Import your CSV</a>
   <div class="mitem muted small" id="m-built"></div>
 </div>
-<nav class="tabs" id="tabs">
+<nav class="tabs" id="tabs" aria-label="Sections">
   <a href="#/" data-v="home">Dashboard</a>
   <a href="#/search" data-v="search">Search</a>
   <a href="#/changes" data-v="changes">Changes</a>
@@ -49,44 +52,53 @@
   <a href="#/feeds" data-v="feeds">Feeds</a>
   <a href="#/suppliers" data-v="suppliers">Suppliers</a>
   <a href="#/settings" data-v="settings">Settings</a>
+  <a href="#/import" data-v="import">Import CSV</a>
   <span class="grow"></span><span id="built" class="muted small"></span>
 </nav>
-<nav class="btabs" id="btabs">
+<nav class="btabs" id="btabs" aria-label="Main">
   <a href="#/" data-v="home"><i>⌂</i>Home</a><a href="#/search" data-v="search"><i>⌕</i>Search</a>
   <a href="#/lists" data-v="lists"><i>★</i>Lists</a><a href="#/deals" data-v="deals"><i>$</i>Deals</a>
   <a href="#" id="b-more"><i>☰</i>More</a>
 </nav>
 
+<main id="main">
+<h1 class="vh">Inventory Hound demo: fake-data inventory desk for small gun shops</h1>
+<div id="minebar" class="minebar" hidden></div>
+<div id="boot" class="boot" role="status"><span class="spin"></span>Loading the demo catalog…</div>
 <section id="v-search" class="view">
   <div class="filters">
-    <select id="f-by" title="Search by"><option value="all">Search: All</option><option value="upc">UPC</option><option value="sku">SKU / item #</option><option value="mpn">MFG P/N</option></select>
-    <select id="f-cat"><option value="">All categories</option></select>
-    <select id="f-cal"><option value="">Any caliber</option></select>
-    <select id="f-bc" hidden><option value="">Any bore class</option></select>
+    <select id="f-by" title="Search by" aria-label="Search by"><option value="all">Search: All</option><option value="upc">UPC</option><option value="sku">SKU / item #</option><option value="mpn">MFG P/N</option></select>
+    <select id="f-cat" aria-label="Category"><option value="">All categories</option></select>
+    <select id="f-cal" aria-label="Caliber"><option value="">Any caliber</option></select>
+    <select id="f-bc" aria-label="Bore class" hidden><option value="">Any bore class</option></select>
     <label class="tog" id="t-also" hidden title="Also show cans rated for this bore, not just built for it"><input type="checkbox" id="f-also"><span>Also rated for</span></label>
-    <select id="f-act" hidden><option value="">Any action</option></select>
-    <div class="combo" id="brandbox"><input id="f-brandq" placeholder="Brand" autocomplete="off" spellcheck="false"><button type="button" class="cx" id="brandx" hidden aria-label="Clear brand">✕</button><button type="button" class="cx cv" id="brandv" aria-label="Pick a brand" title="Pick a brand">▾</button><div class="clist" id="brandlist" hidden></div></div>
-    <select id="f-thread"><option value="">Any thread</option></select>
-    <select id="f-dist"><option value="">Any distributor</option></select>
-    <div class="range"><input id="f-pmin" inputmode="decimal" placeholder="Min $"><span>–</span><input id="f-pmax" inputmode="decimal" placeholder="Max $"></div>
-    <input id="f-cmax" class="cost" inputmode="decimal" placeholder="Max landed $">
+    <select id="f-act" aria-label="Action" hidden><option value="">Any action</option></select>
+    <div class="combo" id="brandbox"><input id="f-brandq" placeholder="Brand" aria-label="Brand" autocomplete="off" spellcheck="false"><button type="button" class="cx" id="brandx" hidden aria-label="Clear brand">✕</button><button type="button" class="cx cv" id="brandv" aria-label="Pick a brand" title="Pick a brand">▾</button><div class="clist" id="brandlist" hidden></div></div>
+    <select id="f-thread" aria-label="Thread pitch"><option value="">Any thread</option></select>
+    <select id="f-dist" aria-label="Distributor"><option value="">Any distributor</option></select>
+    <div class="range"><input id="f-pmin" inputmode="decimal" placeholder="Min $" aria-label="Minimum sell price"><span>–</span><input id="f-pmax" inputmode="decimal" placeholder="Max $" aria-label="Maximum sell price"></div>
+    <input id="f-cmax" class="cost" inputmode="decimal" placeholder="Max landed $" aria-label="Maximum landed cost">
     <label class="tog"><input type="checkbox" id="f-junk"><span>Parts/used</span></label>
-    <select id="f-sort">
-      <option value="rank">Best match</option><option value="price">Price ↑</option><option value="price:desc">Price ↓</option>
+    <select id="f-sort" aria-label="Sort">
+      <option value="rank">Sort: best match</option><option value="price">Price ↑</option><option value="price:desc">Price ↓</option>
       <option value="landed" class="cost">Landed ↑</option><option value="net:desc" class="cost">Net profit ↓</option>
-      <option value="qty:desc">Qty ↓</option><option value="srcs:desc">Most sources</option><option value="brand">Brand A–Z</option>
+      <option value="qty">Qty ↑ (low first)</option><option value="qty:desc">Qty ↓</option><option value="srcs:desc">Most sources</option><option value="brand">Brand A–Z</option><option value="brand:desc">Brand Z–A</option><option value="map:desc">MAP ↓</option>
     </select>
-    <button id="f-clear" class="ghost">Clear</button>
+    <button id="f-clear" class="ghost" type="button">Clear all</button>
     <button id="f-more" class="ghost mobonly" type="button" aria-expanded="false">More filters</button>
   </div>
   <div class="gbar">
-    <label class="fbox">Filter: <input id="f-kw" placeholder="+word to require, -word to exclude" autocomplete="off" spellcheck="false"></label>
-    <span class="rcount" id="rcount">Results: —</span>
+    <label class="fbox">Filter: <input id="f-kw" placeholder="+word to require, -word to exclude" aria-label="Keyword filter" autocomplete="off" spellcheck="false"></label>
+    <span class="rcount" id="rcount" aria-live="polite">Results: —</span>
     <button type="button" class="pill sm on" id="p-stock" aria-pressed="true">In stock</button><input type="checkbox" id="f-stock" checked hidden>
+    <button type="button" class="pill sm" id="p-low" aria-pressed="false" title="In stock, but at or under the number you pick">Low stock</button><input type="checkbox" id="f-lowon" hidden>
+    <select id="f-low" class="sm" aria-label="Low stock threshold" hidden><option value="1">≤ 1</option><option value="2">≤ 2</option><option value="3">≤ 3</option><option value="5" selected>≤ 5</option><option value="10">≤ 10</option><option value="25">≤ 25</option></select>
     <label class="tog sm"><input type="checkbox" id="f-img"><span>Show Images</span></label>
     <span class="grow"></span>
-    <label class="fbox">Global UPC: <input id="f-gupc" inputmode="numeric" placeholder="scan or type" autocomplete="off"></label>
-    <div class="combo"><button type="button" class="ghost sm" id="colbtn">Columns ▾</button><div class="clist cols" id="colmenu" hidden></div></div>
+    <div class="combo" id="savedbox"><button type="button" class="ghost sm" id="savedbtn" aria-haspopup="true" aria-expanded="false" aria-controls="savedmenu">☆ Saved</button><div class="clist saved" id="savedmenu" hidden></div></div>
+    <button type="button" class="ghost sm" id="f-csv" title="Download every row of this search as CSV (Customer view leaves out cost)">⇩ CSV</button>
+    <label class="fbox gupc">Global UPC: <input id="f-gupc" inputmode="numeric" placeholder="scan or type" autocomplete="off"></label>
+    <div class="combo"><button type="button" class="ghost sm" id="colbtn" aria-haspopup="true">Columns ▾</button><div class="clist cols" id="colmenu" hidden></div></div>
   </div>
   <div id="summary" class="summary"></div>
   <div id="tilebar" class="tilebar" hidden></div>
@@ -98,10 +110,10 @@
 
 <section id="v-lists" class="view">
   <div class="filters"><b class="sh">Favorites &amp; Quick Lists</b><span class="grow"></span>
-    <input id="l-new" placeholder="New list name" maxlength="60"><button id="l-create" class="pill on">＋ New list</button></div>
+    <input id="l-new" placeholder="New list name" aria-label="New list name" maxlength="60"><button id="l-create" class="pill on">＋ New list</button></div>
   <div class="ltabs" id="l-tabs"></div>
   <div class="filters" id="l-actions"></div>
-  <div class="tablewrap"><table class="grid dense mcards" id="l-table"><thead><tr><th data-m="t">Title</th><th data-m="x">MFG</th><th data-m="x">MFG P/N</th><th class="r">Qty</th><th class="r cost">Landed</th><th class="r" data-m="x">MAP</th><th class="r">Sell</th><th data-ml="Best">Best source</th><th data-m="x">Added</th><th data-m="a"></th></tr></thead><tbody></tbody></table></div>
+  <div class="tablewrap"><table class="grid dense mcards" id="l-table"><thead><tr><th data-m="t">Title</th><th data-m="x">MFG</th><th data-m="x">MFG P/N</th><th class="r">Qty</th><th class="r cost">Landed</th><th class="r" data-m="x">MAP</th><th class="r">Sell</th><th data-ml="Best">Best source</th><th data-m="x">Added</th><th data-m="a"><span class="vh">Actions</span></th></tr></thead><tbody></tbody></table></div>
 </section>
 
 <section id="v-backorders" class="view">
@@ -112,9 +124,9 @@
 <section id="v-deals" class="view">
   <div class="filters">
     <div class="seg" id="d-kind"><button data-k="drop" class="on cost">Cost drops</button><button data-k="margin" class="cost">Best margin at MAP</button></div>
-    <select id="d-cat"><option value="">Guns, cans &amp; NFA</option></select>
-    <select id="d-days"><option value="3">3 days</option><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option></select>
-    <select id="d-by" hidden><option value="">Most $ net at MAP</option><option value="pct">Highest % margin</option></select>
+    <select id="d-cat" aria-label="Deal category"><option value="">Guns, cans &amp; NFA</option></select>
+    <select id="d-days" aria-label="Time window"><option value="3">3 days</option><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option></select>
+    <select id="d-by" aria-label="Rank margin by" hidden><option value="">Most $ net at MAP</option><option value="pct">Highest % margin</option></select>
   </div>
   <div id="d-summary" class="summary"></div>
   <div class="tablewrap"><table class="grid dense mcards" id="d-table"><thead></thead><tbody></tbody></table></div>
@@ -123,19 +135,44 @@
 <section id="v-home" class="view">
   <div class="cards" id="statcards"></div>
   <div class="two">
-    <div class="panel"><h3>Feeds <a href="#/feeds" class="small">details →</a></h3><div id="home-feeds"></div></div>
-    <div class="panel"><h3>Watchlist <a href="#/watch" class="small">all →</a></h3><div id="home-watch"></div></div>
+    <div class="panel"><h2>Feeds <a href="#/feeds" class="small">details →</a></h2><div id="home-feeds"></div></div>
+    <div class="panel"><h2>Watchlist <a href="#/watch" class="small">all →</a></h2><div id="home-watch"></div></div>
   </div>
-  <div class="panel"><h3>Recent changes — guns &amp; cans <a href="#/changes" class="small">all →</a></h3><div id="home-changes"></div></div>
+  <div class="panel"><h2>Saved searches <a href="#/search" class="small">search →</a></h2><div id="home-saved" class="chiprow"></div></div>
+  <div class="panel"><h2>Recent changes — guns &amp; cans <a href="#/changes" class="small">all →</a></h2><div id="home-changes"></div></div>
+</section>
+
+<section id="v-import" class="view">
+  <div class="panel imp">
+    <h2>Import your own inventory</h2>
+    <p class="small">Load a CSV from your POS, bound-book export or spreadsheet and browse it with the same search, filters, sort, low-stock view and CSV export.
+      <b>The file is read and kept in this browser only</b> (localStorage). It is never uploaded; this site has no server.</p>
+    <div id="imp-status"></div>
+    <div class="imp-drop" id="imp-drop">
+      <label class="pill on filebtn">Choose a CSV file…<input type="file" id="imp-file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+      <span class="muted small">or drop it here · comma, tab or semicolon separated · first row = column names</span>
+    </div>
+    <div class="filters"><button type="button" class="ghost sm" id="imp-tpl">⇩ Download the template</button><button type="button" class="ghost sm" id="imp-sample">Try it with the template’s sample rows</button></div>
+    <div id="imp-msg2" class="sout badb" hidden></div>
+  </div>
+  <div class="panel imp" id="imp-work" hidden>
+    <h2>Match your columns</h2>
+    <p class="muted small">We guessed from your headers. Only the description is required. Qty, cost and price make the low-stock view, net profit and sorting useful.</p>
+    <div class="impmap" id="imp-map"></div>
+    <div id="imp-msg" class="sout" hidden></div>
+    <h2>Preview (first 8 rows)</h2>
+    <div class="tablewrap"><table class="grid dense" id="imp-prev"></table></div>
+    <div class="filters"><button type="button" class="pill on" id="imp-go" disabled>Use these items</button><button type="button" class="ghost" id="imp-cancel">Cancel</button></div>
+  </div>
 </section>
 
 <section id="v-changes" class="view">
   <div class="cx-top">
     <div class="seg cx-tabs" id="cx-tab" role="tablist" aria-label="Change type">
-      <button type="button" data-t="sold" class="on"><span class="lb">Sold out</span><b class="n">·</b></button>
-      <button type="button" data-t="back"><span class="lb"><span class="lg">Back in stock</span><span class="sh">Back</span></span><b class="n">·</b></button>
-      <button type="button" data-t="new"><span class="lb">New</span><b class="n">·</b></button>
-      <button type="button" data-t="price" class="cost"><span class="lb"><span class="lg">Price changes</span><span class="sh">Price</span></span><b class="n">·</b></button>
+      <button type="button" role="tab" data-t="sold" class="on"><span class="lb">Sold out</span><b class="n">·</b></button>
+      <button type="button" role="tab" data-t="back"><span class="lb"><span class="lg">Back in stock</span><span class="sh">Back</span></span><b class="n">·</b></button>
+      <button type="button" role="tab" data-t="new"><span class="lb">New</span><b class="n">·</b></button>
+      <button type="button" role="tab" data-t="price" class="cost"><span class="lb"><span class="lg">Price changes</span><span class="sh">Price</span></span><b class="n">·</b></button>
     </div>
     <div class="seg cx-win" id="cx-win" aria-label="Time window">
       <button type="button" data-w="last" class="on" title="Changes from each distributor's most recent feed update">Since last sync</button><button type="button" data-w="24h">24h</button><button type="button" data-w="7d">7 days</button>
@@ -160,12 +197,12 @@
 
 <section id="v-watch" class="view">
   <p class="muted">Star any product from its detail page. Items light up here when they're in stock (and at or under your target landed cost, if you set one).</p>
-  <div class="tablewrap"><table class="grid mcards" id="w-table"><thead><tr><th data-m="t">Product</th><th class="r">Qty</th><th class="r cost">Landed</th><th class="r cost">Target</th><th class="r">Sell</th><th data-m="f">Note / recent</th><th data-m="a"></th></tr></thead><tbody></tbody></table></div>
+  <div class="tablewrap"><table class="grid mcards" id="w-table"><thead><tr><th data-m="t">Product</th><th class="r">Qty</th><th class="r cost">Landed</th><th class="r cost">Target</th><th class="r">Sell</th><th data-m="f">Note / recent</th><th data-m="a"><span class="vh">Actions</span></th></tr></thead><tbody></tbody></table></div>
 </section>
 
 <section id="v-quote" class="view">
   <div class="panel quote">
-    <h3>Quote calculator</h3>
+    <h2>Quote calculator</h2>
     <p class="muted small">Card fee <span class="feetxt"></span>. Floor = lowest price that still nets $<span class="minnet"></span>. Pre-filled prices never go under MAP; a typed price under MAP shows an amber Below MAP warning.</p>
     <div class="qgrid">
       <label>Landed cost<input id="qc-landed" inputmode="decimal" placeholder="0.00"></label>
@@ -180,7 +217,7 @@
 <section id="v-feeds" class="view">
   <div id="feeds-head" class="summary"></div>
   <div class="tablewrap"><table class="grid mcards" id="f-table"><thead><tr><th data-m="t">Distributor</th><th data-m="f">Status</th><th>Last pull</th><th>Next pull</th><th class="r">Rows</th><th>Mode</th></tr></thead><tbody></tbody></table></div>
-  <div class="panel"><h3>Catalog</h3><div id="catstats"></div></div>
+  <div class="panel"><h2>Catalog</h2><div id="catstats"></div></div>
 </section>
 
 <section id="v-orders" class="view"><div id="ordersroot"></div></section>
@@ -197,19 +234,17 @@
   <p class="muted small" id="s-sumnote">Display and Sort Order control the distributor tiles under a selected search row. Ordering is not connected: nothing in this app places orders.</p>
   <div id="s-list" class="sgrid"></div>
   <div class="two">
-    <div class="panel"><h3>Where settings are stored</h3><div id="s-settings-note" class="muted small"></div></div>
-    <div class="panel"><h3>Still needs custom code</h3><ul id="s-needs" class="muted small tight"></ul></div>
+    <div class="panel"><h2>Where settings are stored</h2><div id="s-settings-note" class="muted small"></div></div>
+    <div class="panel"><h2>Still needs custom code</h2><ul id="s-needs" class="muted small tight"></ul></div>
   </div>
 </section>
 
+</main>
 <div id="drawer" class="drawer" hidden>
   <div class="dback"></div>
-  <aside class="dpanel" role="dialog" aria-modal="true" aria-label="Product"><div class="dbar"><button class="dbk" type="button" aria-label="Back to results">‹ Back</button><span class="dtitle"></span><button class="dclose" type="button" aria-label="Close">✕</button></div><div id="dbody"></div></aside>
+  <div class="dpanel" role="dialog" aria-modal="true" aria-label="Product"><div class="dbar"><button class="dbk" type="button" aria-label="Back to results">‹ Back</button><span class="dtitle"></span><button class="dclose" type="button" aria-label="Close">✕</button></div><div id="dbody"></div></div>
 </div>
-<div id="toast" class="toast" hidden></div>
-<script src="./app.js"></script>
-<script src="./orders.js"></script>
-<script src="./settings.js"></script>
-<div class="demo-foot">Demo with fictional distributors, stock and cost. Product names and MSRPs are for illustration; brands are trademarks of their owners; not affiliated. MSRPs are rounded and illustrative, not a price list. · Inventory Hound demo 1.4.1</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<footer class="demo-foot">Demo with fictional distributors, stock and cost. Product names and MSRPs are for illustration; brands are trademarks of their owners; not affiliated. MSRPs are rounded and illustrative, not a price list. · Inventory Hound demo v0.2.0</footer>
 </body>
 </html>
