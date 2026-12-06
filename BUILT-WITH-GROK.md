@@ -19,10 +19,20 @@ workflow and demo-data check, repository metadata, the v0.1.0 release, and the
 profile README entry — was done by Grok Bot in a Linux sandbox with git, the GitHub
 CLI, Python, and headless Chromium.
 
+## v0.2.0 polish pass
+
+Grok Bot also did the v0.2.0 pass, on the same box with headless Chrome, Playwright,
+Lighthouse and axe-core. It walked the demo at phone, tablet and desktop widths,
+fixed the bugs it found, added sort options, saved searches, a low-stock view, CSV
+export and local CSV import, and wrote the unit and end-to-end tests. The changes
+are listed in [CHANGELOG.md](CHANGELOG.md). The new commits use the `rustydingo89`
+noreply author. The import template and test fixtures are made-up rows. No real
+inventory, distributor feed or customer data was used.
+
 ## What the catalog is
 
-The bundled catalog in `data.js` is gzip+base64 JSON, decoded only in the browser.
-It is built to look like a shop desk without using real shop data:
+The bundled catalog is plain JSON in `data/` (until v0.2.0 it was a gzip+base64
+`data.js`). It is built to look like a shop desk without using real shop data:
 
 - Distributor names, stock, dealer and landed costs, shipping, SKUs, manufacturer
   part numbers and UPCs are invented. UPCs all use the internal `200070…` prefix.
@@ -38,7 +48,7 @@ references to the catalog.
 - **No Grok API calls were made, and this demo does not call any.** It has no AI
   feature. It is a demo built and documented *with* Grok; it does not *use* Grok
   at runtime.
-- **No Grok Build cloud agent was used** for this documentation pass. The work
+- **No Grok Build cloud agent was used** for the documentation pass or the v0.2.0 pass. The work
   was done by Grok Bot on the box.
 - **The original 24 October 2026 commits have no build log in this repo**, so this
   file does not claim a particular Grok tool or API was used to write the first
