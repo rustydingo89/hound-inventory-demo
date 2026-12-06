@@ -92,6 +92,10 @@ python3 tools/check_demo_data.py
 
 CI runs all three on every push and pull request.
 
+## Roadmap
+
+What's next, and what shipped each week: [ROADMAP.md](ROADMAP.md). Fixes and features land weekly with tests.
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Rusty Dingo Arms LLC contributors.
