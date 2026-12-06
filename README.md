@@ -86,6 +86,7 @@ npm ci
 npx playwright install chromium
 npm test                 # unit tests (node:test): filter, sort, URL state, CSV out and in, static checks
 npm run test:e2e         # Playwright: desktop and 375px phone
+BASE_URL=https://rustydingo89.github.io/hound-inventory-demo/ npx playwright test   # same suite against the live site
 python3 tools/check_demo_data.py
 ```
 
