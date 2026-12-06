@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import base64
-import gzip
 import json
 import re
 import sys
@@ -56,11 +54,18 @@ PHONE_RE = re.compile(
 
 
 def load_catalog() -> dict:
-    text = (ROOT / "data.js").read_text(encoding="utf-8")
-    match = re.search(r'DEMO_DATA_Z="([^"]+)"', text)
-    if not match:
-        sys.exit("data.js does not contain DEMO_DATA_Z")
-    return json.loads(gzip.decompress(base64.b64decode(match.group(1))))
+    """Every data/*.json file the demo loads, in one dict for checking."""
+    data: dict = {}
+    for name in ("core", "changes", "products", "deals", "dchanges"):
+        path = ROOT / "data" / f"{name}.json"
+        if not path.exists():
+            sys.exit(f"missing {path.relative_to(ROOT)}")
+        part = json.loads(path.read_text(encoding="utf-8"))
+        if name == "core":
+            data.update(part)
+        else:
+            data[name] = part
+    return data
 
 
 def main() -> int:
@@ -83,7 +88,7 @@ def main() -> int:
             f"(examples: {bad_upc[:5]})"
         )
 
-    skus = [row.get("best_item") or "" for row in rows]
+    skus = [row.get("best_item") or "" for row in rows] + [s for row in rows for s in row.get("skus") or []]
     if any(not re.fullmatch(r"[A-Z]{2}[A-Z0-9&]{1,6}-\d{4}", s) for s in skus):
         errors.append("distributor SKUs are not in the invented DIST+brand-0000 pattern")
 
