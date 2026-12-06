@@ -1,0 +1,16 @@
+{
+  "name": "hound-inventory-demo",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Inventory Hound demo: a fake-data, offline-capable inventory PWA for small gun shops.",
+  "license": "MIT",
+  "scripts": {
+    "serve": "node tests/serve.js . 8083",
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "playwright test",
+    "check": "python3 tools/check_static_files.py && python3 tools/check_demo_data.py"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
