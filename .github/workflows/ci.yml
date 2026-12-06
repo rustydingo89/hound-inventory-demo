@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# GitHub Pages still deploys from the main branch root (legacy Pages).
+# This workflow only lints and checks the demo; it does not publish the site.
+
+jobs:
+  check:
+    name: Syntax and demo-data check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: JS syntax
+        run: |
+          node --check app.js
+          node --check demo-api.js
+          node --check orders.js
+          node --check settings.js
+          node --check sw.js
+          node --check data.js
+
+      - name: Referenced files exist
+        run: python3 tools/check_static_files.py
+
+      - name: Demo catalog is fake data
+        run: python3 tools/check_demo_data.py
