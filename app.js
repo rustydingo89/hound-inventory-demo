@@ -440,7 +440,7 @@ async function openProduct(by) {
 }
 let CUR = null;
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; };
-const post = (u, b) => api(u, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-RDA': '1'}, body: JSON.stringify(b)});
+const post = (u, b) => api(u, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Demo': '1'}, body: JSON.stringify(b)});
 // pre-filled prices never go under MAP (owner 2026-10-23); a typed price under MAP only gets the amber warning
 const atMap = (P, map) => map && P < map ? +(+map).toFixed(2) : P;
 function quoteBoxes(L, P, map) {
@@ -693,8 +693,8 @@ async function loadHome() {
 ['#home-watch', '#home-changes'].forEach(s => $(s).addEventListener('click', e => { const r = e.target.closest('[data-key]'); if (r) openProduct({key: r.dataset.key}); }));
 
 /* ---------- suppliers (settings) ---------- */
-const TERMF = [['terms_confirmed', 'Terms confirmed (yes / partial / no) - anything but yes shows Est.'], ['ship_to_rda_flat_per_order', 'Ship to RDA, flat per order $'], ['ship_to_rda_per_gun', 'Ship to RDA, per firearm $'],
-  ['ship_to_rda_per_item', 'Ship to RDA, per non-firearm item $'], ['free_ship_over_amount', 'Free shipping over $ (waives flat fee)'], ['small_order_fee', 'Small-order handling $'], ['small_order_under', 'Small-order handling applies under $'], ['firearm_surcharge', 'Firearm surcharge $ (per gun)'], ['nfa_surcharge', 'NFA / suppressor surcharge $'],
+const TERMF = [['terms_confirmed', 'Terms confirmed (yes / partial / no) - anything but yes shows Est.'], ['ship_to_store_flat_per_order', 'Ship to store, flat per order $'], ['ship_to_store_per_gun', 'Ship to store, per firearm $'],
+  ['ship_to_store_per_item', 'Ship to store, per non-firearm item $'], ['free_ship_over_amount', 'Free shipping over $ (waives flat fee)'], ['small_order_fee', 'Small-order handling $'], ['small_order_under', 'Small-order handling applies under $'], ['firearm_surcharge', 'Firearm surcharge $ (per gun)'], ['nfa_surcharge', 'NFA / suppressor surcharge $'],
   ['nfa_ships_free', 'NFA ships free (yes/no/unknown)'], ['drop_ship_fee', 'Drop-ship fee $'], ['drop_ship_fee_basis', 'Drop-ship fee basis'], ['status', 'Notes / status'], ['source', 'Where these terms came from']];
 const MAPF = [['sku', 'Item # / SKU'], ['upc', 'UPC'], ['name', 'Description'], ['brand', 'Brand / mfr'], ['model', 'Model / mfr part #'], ['category', 'Category'],
   ['cost', 'Your cost'], ['map', 'MAP'], ['msrp', 'MSRP / retail'], ['qty', 'Qty available']];
@@ -702,7 +702,7 @@ const GUESS = {sku: /^(item|sku|item ?#|item ?no|item_?number|part ?#|stock ?#)/
   model: /model|mpn|mfg ?part|mfr ?part/i, category: /categ|dept|type/i, cost: /cost|dealer|price$|your ?price|wholesale/i, map: /^map|min.*adv/i, msrp: /msrp|retail|list/i, qty: /qty|quant|stock|avail|inventory/i};
 let SUPS = null, WIZ = null;
 async function spost(path, body) {
-  const r = await fetch(path, {method: 'POST', headers: {'X-RDA': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const r = await fetch(path, {method: 'POST', headers: {'X-Demo': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   let d = {}; try { d = await r.json(); } catch {} if (!r.ok && !d.error) d.error = 'HTTP ' + r.status; return d;
 }
 function supHealth(s) {
@@ -756,7 +756,7 @@ async function loadSuppliers() {
   if (!SUPS) $('#s-sum tbody').innerHTML = loadingRow(6);
   SUPS = await api('./api/suppliers');
   $('#s-list').innerHTML = SUPS.suppliers.map(supCard).join(''); renderSupSummary();
-  $('#s-keychain').textContent = SUPS.keychain;
+  $('#s-settings-note').textContent = SUPS.storage_note;
   $('#s-needs').innerHTML = SUPS.needs_custom_code.map(x => `<li>${esc(x)}</li>`).join('');
 }
 const supBy = id => SUPS.suppliers.find(s => s.id === id);
@@ -768,7 +768,7 @@ function termsForm(s) {
 function credsForm(s) {
   const c = s.creds;
   if (!c.fields.length) return `<div class="muted small">${esc(c.note || 'No credentials file for this supplier.')}</div><div class="sbtn"><button type="button" class="ghost" data-act="close">Close</button></div>`;
-  return `<form data-f="creds" autocomplete="off"><div class="muted small">${esc(c.note || '')} Stored in <code>${esc(c.file)}</code> (chmod 600). Current secret values are never shown; type a new value only in the boxes you want to replace.</div>
+  return `<form data-f="creds" autocomplete="off"><div class="muted small">${esc(c.note || 'In this demo, no real credentials are used.')} Current secret values are never shown; type a new value only in the boxes you want to replace.</div>
     <div class="fgrid">${c.fields.map(f => `<label>${esc(f.key)} <span class="muted small">now: ${esc(f.display)}</span>
       <input name="${esc(f.key)}" type="${f.secret ? 'password' : 'text'}" placeholder="${f.secret ? 'new value (leave blank to keep)' : esc(f.display)}" autocomplete="new-password" spellcheck="false"></label>`).join('')}</div>
     <div class="sbtn"><button class="pill on">Replace filled-in values</button><button type="button" class="ghost" data-act="close">Cancel</button><span class="muted small">The old file is backed up first. Run “Test connection” afterward.</span></div></form>`;
@@ -833,7 +833,7 @@ function openWiz(s) {
     <div class="fgrid t-cred"><label class="t-ftp">Username<input name="CUSTOM_USER" autocomplete="off" placeholder="${s ? 'leave blank to keep' : ''}"></label>
       <label class="t-ftp">Password<input name="CUSTOM_PASS" type="password" autocomplete="new-password" placeholder="${s ? 'leave blank to keep' : ''}"></label>
       <label class="t-key">API key<input name="CUSTOM_KEY" type="password" autocomplete="new-password" placeholder="${s ? 'leave blank to keep' : ''}"></label></div>
-    <div class="sbtn"><button class="pill on" id="w-save">Save &amp; preview the file</button><span class="muted small">Saving stores logins in a chmod-600 file and does not schedule anything yet.</span></div>
+    <div class="sbtn"><button class="pill on" id="w-save">Save &amp; preview the file</button><span class="muted small">In this demo, settings are stored only in your browser; no real credentials are used, and nothing is scheduled.</span></div>
     <div id="w-up" class="t-file" hidden><div class="step"><span class="n">2</span><b>Drop a sample of the file</b></div>
       <div class="drop" id="w-drop">Drag the supplier's CSV/Excel file here, or <label class="lnk">choose a file<input type="file" id="w-file" accept=".csv,.tsv,.txt,.xlsx" hidden></label>.
       <div class="muted small">Later updates: save new files into <code>inventory/inbox/<span class="wid"></span>/</code> and the job picks them up automatically.</div></div></div>
@@ -844,7 +844,7 @@ function openWiz(s) {
         <label class="k-daily">At hour (0–23)<input name="hour" value="${esc(sc.hour ?? 6)}" inputmode="numeric"></label><label class="k-run">At minute<input name="minute" value="${esc(sc.minute ?? 0)}" inputmode="numeric"></label>
         <label class="k-hourly">From hour<input name="start" value="${esc(sc.start ?? 7)}" inputmode="numeric"></label><label class="k-hourly">To hour<input name="end" value="${esc(sc.end ?? 21)}" inputmode="numeric"></label>
         <label>Minimum rows (safety)<input name="min_rows" value="${esc(c.min_rows || 1)}" inputmode="numeric"></label></div>
-      <div class="sbtn"><button type="button" class="pill on" id="w-act">Turn on supplier</button><span class="muted small">Creates a launchd job, runs it once, and adds the items to search. A file-drop supplier also updates whenever a new file lands in its inbox.</span></div></div>
+      <div class="sbtn"><button type="button" class="pill on" id="w-act">Turn on supplier</button><span class="muted small">In this demo this only previews the setup; nothing is scheduled or connected.</span></div></div>
     <div id="w-msg" class="sout" hidden></div>
   </form>`;
   const fm = $('#w-form'), show = () => {
@@ -880,7 +880,7 @@ async function wizSave(activate) {
     ['CUSTOM_USER', 'CUSTOM_PASS', 'CUSTOM_KEY'].forEach(k => $('#w-form')[k].value = '');
     if (d.id) { WIZ.id = d.id; $('.wid').textContent = d.id; }
     if (d.error) { wizMsg(false, d.error); return; }
-    if (activate) { wizMsg(!!d.activated, (d.activated ? 'Turned on: ' : 'Saved, but launchd did not load the job: ') + (d.schedule || '') + (d.schedule && d.schedule !== 'manual' ? '' : '') + '. The first update is running; items appear in search after the index rebuilds.'); loadSuppliers(); return; }
+    if (activate) { wizMsg(!!d.activated, (d.activated ? 'Turned on: ' : 'Saved, but the demo did not start a job: ') + (d.schedule || '') + (d.schedule && d.schedule !== 'manual' ? '' : '') + '. The first update is running; items appear in search after the index rebuilds.'); loadSuppliers(); return; }
     loadSuppliers();
     if ($('#w-form').type.value === 'file') { $('#w-up').hidden = false; wizMsg(true, 'Saved. Now drop a sample file.'); } else { wizMsg(true, 'Saved. Fetching a preview…'); wizSample(); }
   } finally { btn.disabled = false; }
@@ -888,7 +888,7 @@ async function wizSave(activate) {
 async function wizUpload(file) {
   if (!WIZ.id) { wizMsg(false, 'Save first'); return; }
   wizMsg(true, `Uploading ${file.name} (${(file.size / 1e6).toFixed(1)} MB)…`);
-  const r = await fetch(`./api/suppliers/upload?id=${encodeURIComponent(WIZ.id)}&name=${encodeURIComponent(file.name)}`, {method: 'POST', headers: {'X-RDA': '1'}, body: file});
+  const r = await fetch(`./api/suppliers/upload?id=${encodeURIComponent(WIZ.id)}&name=${encodeURIComponent(file.name)}`, {method: 'POST', headers: {'X-Demo': '1'}, body: file});
   const d = await r.json().catch(() => ({error: 'HTTP ' + r.status}));
   if (d.error) { wizMsg(false, d.error); return; } wizSample();
 }

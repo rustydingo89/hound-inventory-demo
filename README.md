@@ -39,7 +39,7 @@ The catalog has about 1,000 items across suppressors, handguns, long guns, NFA, 
 
 Brands are trademarks of their owners. This project is not affiliated with them. Do not treat anything in the demo as a real quote, a real cost, or a real stock figure.
 
-The Settings screens still describe how a desktop build of Inventory Hound would store supplier logins (a chmod-600 file, macOS Keychain, and so on). That copy is leftover product UI. **This demo stores no credentials**, and those controls do not connect to anything.
+**Settings and Orders are inert.** In this demo, settings are stored only in your browser; no real credentials are used, and no order is ever placed.
 
 ## Run it locally
 

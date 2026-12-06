@@ -43,6 +43,6 @@ references to the catalog.
 - **The original 24 October 2026 commits have no build log in this repo**, so this
   file does not claim a particular Grok tool or API was used to write the first
   version of the site.
-- **The real Inventory Hound desktop app is not in this repository.** This is the
+- **The real Inventory Hound shop app is not in this repository.** This is the
   public demo only. Orders, feeds and settings in the demo are inert, and the
   catalog is fake data.

@@ -1,8 +1,8 @@
 'use strict';
-/* Settings > Supplier connections (2026-10-24).
-   Uniform supplier cards (built-in + added), a generic connector wizard (SFTP / FTP / FTPS / HTTPS / REST / watched folder / upload),
-   column mapping with transforms, schedules. Secrets go to the macOS Keychain and are never sent back to the browser.
-   Nothing here can place an order: ordering stays dry-run and the live switch is untouched. */
+/* Settings > Supplier connections.
+   Uniform supplier cards and a generic connector wizard (SFTP / FTP / FTPS / HTTPS / REST / watched folder / upload).
+   In this demo, settings are stored only in the browser; no real credentials are used.
+   Nothing here can place an order: ordering stays dry-run. */
 (() => {
 let SET = null, WZ = null;
 const root = () => $('#settingsroot');
@@ -23,10 +23,7 @@ window.loadSettings = async function (arg) {
   root().innerHTML = `
   <div class="filters"><b class="sh">Settings</b><span class="muted small">› Supplier connections</span><span class="grow"></span>
     <button id="st-add" class="pill on">＋ Add supplier</button><button id="st-reload" class="ghost">Refresh</button></div>
-  <div class="panel stnote ${SET.local ? 'okn' : ''}">${SET.local
-    ? 'You are on the Mac itself, so passwords and API keys can be saved here. They go straight into the macOS Keychain and are never shown again.'
-    : 'Viewing from the phone: you can view and change settings, but passwords and API keys can only be entered on the Mac at <b>the computer running the app</b>.'}
-    Ordering is not touched by this page (orders stay dry-run).</div>
+  <div class="panel stnote okn">In this demo, settings are stored only in your browser; no real credentials are used. Ordering is not touched by this page (orders stay dry-run).</div>
   <div id="st-wiz" class="panel wiz" hidden></div>
   <div id="st-list" class="sgrid">${SET.builtins.map(bCard).join('')}${SET.suppliers.map(vCard).join('')}</div>
   <div class="panel"><h3>Recent settings changes <span class="muted small">${esc(SET.config_file)}</span></h3>${auditHtml()}</div>`;
@@ -57,11 +54,10 @@ function bCard(s) {
     ${row('Items', s.rows != null ? n0(s.rows) : '—')}${healthRow(s)}
     ${row('Account #', p.account ? esc(p.account) : '<span class="muted">not set</span>')}${row('Dealer site', p.site ? `<a href="${esc(p.site)}" target="_blank" rel="noopener">${esc(p.site.replace(/^https?:\/\//, ''))}</a>` : '<span class="muted">not set</span>')}${p.notes ? row('Notes', esc(p.notes)) : ''}
     ${row('Order method', `<span title="${esc(s.order?.detail || '')}">${esc(s.order?.summary || 'Not connected (feed only)')}</span> <span class="chip">display only</span>`)}
-    ${row('Logins', `${creds}${s.creds.file ? `<div class="muted small">In <code>${esc(s.creds.file)}</code> (chmod 600, read by its script).</div>` : ''}`)}
+    ${row('Logins', `${creds}<div class="muted small">In this demo, no real credentials are used.</div>`)}
     <div class="sbtn"><button class="ghost" data-act="test">Test connection</button><button class="ghost" data-act="pull" ${s.enabled ? '' : 'disabled'}>Pull now</button>
       <button class="ghost" data-act="terms">Shipping terms</button><button class="ghost" data-act="profile">Account &amp; site</button>
-      <button class="ghost" disabled title="Built-in scripts read their login file directly. Moving it to the Keychain needs a script change - ask first.">Move to Keychain</button></div>
-    <div class="muted small kcnote">“Move to Keychain” is off on purpose: the built-in script reads its own login file, so moving it needs a script change first.</div>
+</div>
     <div class="sout" hidden></div><div class="sform" hidden></div></div>`;
 }
 function srcText(src) {
@@ -79,7 +75,7 @@ function vCard(s) {
     ${row('Items', s.rows != null ? n0(s.rows) : '—')}${healthRow(s)}
     ${row('Account #', s.account ? esc(s.account) : '<span class="muted">not set</span>')}${row('Dealer site', s.site ? `<a href="${esc(s.site)}" target="_blank" rel="noopener">${esc(s.site.replace(/^https?:\/\//, ''))}</a>` : '<span class="muted">not set</span>')}
     ${row('Order method', `${esc(s.order_method || 'Not connected (feed only)')} <span class="chip">display only</span>`)}
-    ${row('Logins', sec.length ? sec.map(([k, v]) => `${esc(SET.secret_labels[k.replace('join_', '')] || k)}${k.startsWith('join_') ? ' (2nd file)' : ''} ${v ? '<span class="okt">Saved ✓</span>' : '<span class="badt">not set</span>'}`).join(' · ') + ' <span class="muted small">· macOS Keychain</span>' : '<span class="muted">none needed</span>')}
+    ${row('Logins', sec.length ? sec.map(([k, v]) => `${esc(SET.secret_labels[k.replace('join_', '')] || k)}${k.startsWith('join_') ? ' (2nd file)' : ''} ${v ? '<span class="okt">Saved ✓</span>' : '<span class="badt">not set</span>'}`).join(' · ') + '' : '<span class="muted">none needed</span>')}
     <div class="sbtn"><button class="ghost" data-act="test">Test connection</button><button class="ghost" data-act="pull" ${r.running ? 'disabled' : ''}>Pull now</button>
       <button class="ghost" data-act="terms">Shipping terms</button><button class="ghost" data-act="edit">Edit setup</button><button class="ghost danger" data-act="delete">Delete</button></div>
     <div class="sout" hidden></div><div class="sform" hidden></div></div>`;
@@ -162,7 +158,7 @@ function srcFields(base, which) {
       + fld(p + 'page_start', 'First page #', 'inputmode="numeric" placeholder="1"') + fld(p + 'size_param', 'Page-size parameter', 'placeholder="per_page"')
       + fld(p + 'page_size', 'Page size', 'inputmode="numeric"') + fld(p + 'next_path', 'or: next-page URL at (JSON path)', 'placeholder="links.next"') + fld(p + 'max_pages', 'Max pages', 'inputmode="numeric" placeholder="50"');
   }
-  if (t === 'folder') h += fld(p + 'folder', 'Folder on this Mac', 'placeholder="~/Downloads"') + fld(p + 'pattern', 'File name pattern', 'placeholder="*.csv"');
+  if (t === 'folder') h += fld(p + 'folder', 'Watched folder', 'placeholder="~/Downloads"') + fld(p + 'pattern', 'File name pattern', 'placeholder="*.csv"');
   if (t === 'upload') h += `<label class="wide">File to upload<input type="file" data-up="${which}"></label>`;
   return h;
 }
@@ -174,9 +170,9 @@ function secretBox(which) {
   if (!need.length) return '';
   const saved = (WZ.id && SET.suppliers.find(x => x.id === WZ.id)?.secrets) || {};
   return `<div class="secbox">${need.map(k => { const f = pre + k, ok = saved[f]; return `<div class="secrow" data-sec="${f}"><span><b>${esc(SET.secret_labels[k])}</b> ${ok ? '<span class="okt">Saved ✓</span>' : '<span class="badt">not saved</span>'}</span>
-    ${!WZ.id ? '<span class="muted small">Save the supplier first, then add this.</span>' : !SET.local ? '<span class="muted small">Enter on the Mac (127.0.0.1) only.</span>'
+    ${!WZ.id ? '<span class="muted small">Save the supplier first, then add this.</span>'
       : `<input type="password" autocomplete="new-password" spellcheck="false" placeholder="${ok ? 'Replace with a new value' : 'Paste it here'}"><button type="button" class="ghost sm" data-w="secset">${ok ? 'Replace' : 'Save'}</button>${ok ? '<button type="button" class="ghost sm" data-w="secdel">Remove</button>' : ''}`}</div>`; }).join('')}
-    <div class="muted small">Stored in the macOS Keychain as rda-inventory/${esc(WZ.id || '…')}/${need.map(k => pre + k).join(', ')}. Never shown again, never written to settings files or logs.</div></div>`;
+    <div class="muted small">In this demo, settings are stored only in your browser; no real credentials are used.</div></div>`;
 }
 function fmtFields(base) {
   const f = getp(WZ.d, base) || {}, p = base + '.', t = f.type || 'auto';
@@ -301,7 +297,7 @@ async function save(extra) {
 async function upload(which, file) {
   if (!WZ.id && !(await save({enabled: false}))) return;
   wout(true, `Uploading ${file.name}…`);
-  const r = await fetch(`./api/settings/upload?id=${encodeURIComponent(WZ.id)}&which=${which}&name=${encodeURIComponent(file.name)}`, {method: 'POST', headers: {'X-RDA': '1'}, body: file});
+  const r = await fetch(`./api/settings/upload?id=${encodeURIComponent(WZ.id)}&which=${which}&name=${encodeURIComponent(file.name)}`, {method: 'POST', headers: {'X-Demo': '1'}, body: file});
   const d = await r.json().catch(() => ({error: 'HTTP ' + r.status})); wout(!d.error, d.error || `Uploaded ${d.file}. Now load the preview.`);
 }
 document.addEventListener('change', async e => {
@@ -321,11 +317,11 @@ document.addEventListener('click', async e => {
   if (a === 'secset' || a === 'secdel') {
     const r = b.closest('[data-sec]'), f = r.dataset.sec, inp = r.querySelector('input');
     if (a === 'secset' && !inp.value) return inp.focus();
-    if (a === 'secdel' && !confirm('Remove this saved secret from the Keychain?')) return;
+    if (a === 'secdel' && !confirm('Remove this saved secret?')) return;
     b.disabled = true; const d = await spost('./api/settings/secret', a === 'secset' ? {id: WZ.id, field: f, value: inp.value} : {id: WZ.id, field: f, delete: true});
     if (inp) inp.value = ''; b.disabled = false;
     if (d.error) return wout(false, d.error);
-    const s = SET.suppliers.find(x => x.id === WZ.id); if (s) s.secrets = d.secrets; collect(); renderWiz(); wout(true, a === 'secset' ? 'Saved to the Keychain ✓ - try “Test connection”.' : 'Removed from the Keychain.'); return;
+    const s = SET.suppliers.find(x => x.id === WZ.id); if (s) s.secrets = d.secrets; collect(); renderWiz(); wout(true, a === 'secset' ? 'Saved in this browser only (demo — not a real credential). Try “Test connection”.' : 'Removed.'); return;
   }
   if (a === 'test' || a === 'testj') {
     collect(); const o = $(a === 'test' ? '#w-testout' : '#w-testjout'); o.textContent = 'Testing…'; o.className = 'muted small';
@@ -350,7 +346,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (a === 'delete') {
-    const n = prompt(`Delete ${WZ.d.name}? Removes its settings, Keychain logins, files, search items and history.\n\nType the supplier name to confirm:`); if (n == null) return;
+    const n = prompt(`Delete ${WZ.d.name}? Removes its demo settings, files, search items and history.\n\nType the supplier name to confirm:`); if (n == null) return;
     const d = await spost('./api/settings/delete', {id: WZ.id, confirm: n}); if (d.error) return wout(false, d.error);
     WZ = null; toast('Deleted ' + d.name); loadSettings();
   }

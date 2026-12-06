@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Inventory Hound">
-<title>DEMO · RDA Inventory Hound</title>
+<title>DEMO · Inventory Hound</title>
 <script src="./data.js"></script><script src="./demo-api.js"></script><script>/* theme before first paint: dark unless owner picked light */(function(){try{var t=localStorage.theme==='light'?'light':'dark';document.documentElement.setAttribute('data-theme',t);if(t==='light'){document.querySelector('meta[name="theme-color"]').content='#f4f5f7';var s=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(s)s.content='default';}}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 <link rel="icon" href="./brand/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">
@@ -18,7 +18,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/" title="RDA Inventory Hound"><img class="wm wm-dark" src="./brand/wordmark.svg" alt="RDA Inventory Hound" width="166" height="40"><img class="wm wm-light" src="./brand/wordmark-light.svg" alt="" aria-hidden="true" width="166" height="40"></a>
+  <a class="brand" href="#/" title="Inventory Hound"><img class="wm wm-dark" src="./brand/wordmark.svg" alt="Inventory Hound" width="166" height="40"><img class="wm wm-light" src="./brand/wordmark-light.svg" alt="" aria-hidden="true" width="166" height="40"></a>
   <span class="demo-badge" title="Demo: fictional distributors, stock and cost">DEMO</span><div class="searchwrap">
     <svg viewBox="0 0 24 24" class="sicon"><path d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>
     <input id="q" type="search" placeholder="Search name, UPC, SKU…  e.g. 30 cal can" autocomplete="off" spellcheck="false" enterkeyhint="search">
@@ -197,7 +197,7 @@
   <p class="muted small" id="s-sumnote">Display and Sort Order control the distributor tiles under a selected search row. Ordering is not connected: nothing in this app places orders.</p>
   <div id="s-list" class="sgrid"></div>
   <div class="two">
-    <div class="panel"><h3>Where logins are stored</h3><div id="s-keychain" class="muted small"></div></div>
+    <div class="panel"><h3>Where settings are stored</h3><div id="s-settings-note" class="muted small"></div></div>
     <div class="panel"><h3>Still needs custom code</h3><ul id="s-needs" class="muted small tight"></ul></div>
   </div>
 </section>

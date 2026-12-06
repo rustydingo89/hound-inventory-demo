@@ -98,7 +98,7 @@ async function review(id) {
       <p class="muted small">BEST = lowest landed cost with enough stock (tie: more qty). Est. = that supplier's shipping terms aren't confirmed yet.</p>
       <h3>Terms · ${esc(R.info.name || '—')}</h3>
       <div class="okv small"><span>Order method</span><b>${esc(R.info.method || '—')}</b><span>Payment</span><b class="${R.info.charges_on_submit ? 'bad' : ''}">${esc(R.info.payment || '—')}</b>
-        <span>Freight to RDA</span><b>flat ${tv('ship_to_rda_flat_per_order')} · per gun ${tv('ship_to_rda_per_gun')} · per item ${tv('ship_to_rda_per_item')} · free over ${tv('free_ship_over_amount')} · small-order +${tv('small_order_fee')} under ${tv('small_order_under')}</b>
+        <span>Freight to store</span><b>flat ${tv('ship_to_store_flat_per_order')} · per gun ${tv('ship_to_store_per_gun')} · per item ${tv('ship_to_store_per_item')} · free over ${tv('free_ship_over_amount')} · small-order +${tv('small_order_fee')} under ${tv('small_order_under')}</b>
         <span>Surcharges</span><b>firearm ${tv('firearm_surcharge')} · NFA ${tv('nfa_surcharge')} · NFA ships free ${tv('nfa_ships_free')}</b>
         <span>Drop ship</span><b>${R.info.ds ? 'allowed' : 'not offered'} · fee ${tv('drop_ship_fee')} ${tv('drop_ship_fee_basis')}</b>
         <span>Terms</span><b>${(T.terms_confirmed || 'no') === 'yes' ? 'confirmed' : '<span class="est">Est.</span> not confirmed'} <a href="#/suppliers">edit</a></b></div>
@@ -106,7 +106,7 @@ async function review(id) {
   </div>
   <div class="two">
     <div class="panel"><h3>Ship to</h3><form id="o-ship"><div class="fgrid">
-      <label>Ship to<select name="mode"><option value="store" ${st.mode === 'store' ? 'selected' : ''}>RDA store (our FFL/SOT)</option><option value="customer_ffl" ${st.mode === 'customer_ffl' ? 'selected' : ''}>Customer's FFL (drop ship)</option></select></label>
+      <label>Ship to<select name="mode"><option value="store" ${st.mode === 'store' ? 'selected' : ''}>This store (our FFL/SOT)</option><option value="customer_ffl" ${st.mode === 'customer_ffl' ? 'selected' : ''}>Customer's FFL (drop ship)</option></select></label>
       ${st.mode === 'store' ? `<div class="small" style="grid-column:1/-1">${esc(R.settings.store_name || 'My Store')} · FFL <span class="mono">${esc(R.settings.store_ffl || '(not set)')}</span> · ${esc([R.settings.address, R.settings.city, R.settings.state, R.settings.zip].filter(Boolean).join(', ') || 'address not set')} <a href="#/orders">set</a></div>` :
         [['name','FFL name'],['ffl','FFL # (X-XX-XXX-XX-XX-XXXXX)'],['address','Premises address'],['city','City'],['state','State'],['zip','ZIP']].map(([k,l]) => `<label>${l}<input name="${k}" value="${esc(st[k] || '')}" maxlength="120"></label>`).join('') +
         `<label class="chk"><input type="checkbox" name="ezcheck" ${st.ezcheck ? 'checked' : ''}> Verified on FFL eZ Check</label>`}
